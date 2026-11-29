@@ -475,6 +475,32 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay:has(.sl-us) {
       opacity: 0.8;
     }
 
+    /* Clickable "suggested for this renderer" value inside a row note. */
+    .sl-suggestion {
+      font-weight: var(--w-regular);
+    }
+
+    .sl-suggestion-chip {
+      border: none;
+      border-radius: var(--radius-sm);
+      margin-left: 6px;
+      padding: 2px 9px;
+      font-size: var(--text-footnote-size) !important;
+      font-weight: var(--w-semibold);
+      cursor: pointer;
+      background: var(--accent-tint-bg);
+      color: var(--color-text-primary);
+      box-shadow: inset 0 0 0 1px var(--hairline);
+      transition:
+        background var(--dur-fast) var(--ease-standard),
+        box-shadow var(--dur-fast) var(--ease-standard);
+
+      &:hover {
+        background: var(--accent-tint-bg-hover);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      }
+    }
+
     .sl-us-control {
       display: flex;
       align-items: center;
@@ -823,6 +849,40 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay:has(.sl-us) {
   .sl-us-select-chevron {
     flex-shrink: 0;
     color: var(--color-text-secondary);
+  }
+
+  /* Text inputs get the same flat tinted box as the select and buttons. */
+  .sl-us-input {
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--accent-tint-bg);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    color: var(--color-text-primary);
+    font-size: var(--text-caption-size) !important;
+    font-weight: var(--w-medium);
+    outline: none;
+    transition:
+      background-color var(--dur-fast) ease,
+      box-shadow var(--dur-fast) ease;
+
+    &::placeholder {
+      color: var(--color-text-secondary);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--accent-tint-bg-hover);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      }
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      outline: 2px solid var(--color-text-primary);
+      outline-offset: 2px;
+    }
   }
 
   .sl-us-listbox {
@@ -1866,7 +1926,8 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay:has(.sl-us)[data-peek] .sl-m
 }
 
 sl-generic-modal.SpicyLyricsModal .sl-modal-overlay:has(.sl-us) {
-  .sl-us-peek {
+  .sl-us-peek,
+  .sl-us-layout-switch {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1898,6 +1959,11 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay:has(.sl-us) {
     & + .sl-us-close {
       margin-left: 0;
     }
+  }
+
+  /* The header's right cluster pushes with one auto margin on its first item. */
+  .sl-us-layout-switch ~ :is(.sl-us-peek, .sl-us-close) {
+    margin-left: 0;
   }
 
   /* None of these has a transition of its own to clobber; .sl-us-close adds

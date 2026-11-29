@@ -7,6 +7,7 @@ import HiddenSettingsPanel from "../components/ReactComponents/SettingsPanel/Hid
 import AnimatorBehaviorPanel from "../components/ReactComponents/SettingsPanel/AnimatorBehaviorPanel.tsx";
 import { ReviewerPane } from "../components/ReactComponents/SettingsPanel/ReviewerSection.tsx";
 import { BugReportPane } from "../components/ReactComponents/SettingsPanel/BugReportSection.tsx";
+import { PresetsPane } from "../components/ReactComponents/SettingsPanel/PresetsPane.tsx";
 import type { SettingsSubPane } from "../components/ReactComponents/SettingsPanel/DeveloperSection.tsx";
 import Fullscreen from "../components/Utils/Fullscreen.ts";
 import type { SettingsPanelState } from "../components/ReactComponents/SettingsPanel/index.tsx";
@@ -130,10 +131,12 @@ export function openSettingsPanel(targetDocument: Document = document) {
     captureScrollPosition();
     const element = pane === "reviewer"
       ? React.createElement(ReviewerPane, { onBack: backToSettings })
-      : React.createElement(BugReportPane, { onBack: backToSettings });
+      : pane === "presets"
+        ? React.createElement(PresetsPane, { onBack: backToSettings })
+        : React.createElement(BugReportPane, { onBack: backToSettings });
     const { container, root } = renderPanel(targetDocument, element, "forward");
     PopupModal.transition({
-      title: pane === "reviewer" ? "TTML Reviewer" : "Bug Report",
+      title: pane === "reviewer" ? "TTML Reviewer" : pane === "presets" ? "Presets" : "Bug Report",
       content: container,
       modalId: MODAL_ID,
       onClose: () => closePanel(root),

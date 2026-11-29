@@ -534,18 +534,38 @@ function fitBodyAroundCover(body: GravityBody, width: number, height: number): v
   setBodyScale(body, Math.min(1, maximumRadius / body.BaseRadius));
 }
 
+// Exit sides for the obstacles; read only.
+const ALL_EXITS: ObstacleExit[] = ["Left", "Right", "Top", "Bottom"];
+const FOOTER_EXITS: ObstacleExit[] = ["Left", "Right", "Top"];
+// Each measure replaces the bounds with new objects and never edits them, so a
+// padded copy stays right for as long as its source object is the current one.
+// This runs per body per substep; padding once per measure saves the copies.
+const _padded = new WeakMap<RectBounds, RectBounds | null>();
+const padded = (bounds: RectBounds | null): RectBounds | null => {
+  if (!bounds) return null;
+  let result = _padded.get(bounds);
+  if (result === undefined) {
+    result = expandBounds(bounds, COVER_CLEARANCE);
+    _padded.set(bounds, result);
+  }
+  return result;
+};
+// One body's bounces this call. Never kept past the call, so one set serves all.
+const _bouncedAxes = new Set<CollisionAxis>();
+
 function resolveBodyConstraints(body: GravityBody, width: number, height: number): void {
   fitBodyAroundCover(body, width, height);
-  const paddedCover = expandBounds(coverBounds, COVER_CLEARANCE);
-  const paddedNowBarHeader = expandBounds(nowBarHeaderBounds, COVER_CLEARANCE);
-  const paddedViewControls = expandBounds(viewControlsBounds, COVER_CLEARANCE);
-  const bouncedAxes = new Set<CollisionAxis>();
+  const paddedCover = padded(coverBounds);
+  const paddedNowBarHeader = padded(nowBarHeaderBounds);
+  const paddedViewControls = padded(viewControlsBounds);
+  const bouncedAxes = _bouncedAxes;
+  bouncedAxes.clear();
   for (let pass = 0; pass < 4; pass += 1) {
     const clamped = constrainToStage(body, width, height, bouncedAxes);
-    const coverResolved = resolveRectangleCollision(body, paddedCover, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes);
-    const nowBarHeaderResolved = resolveRectangleCollision(body, paddedNowBarHeader, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes);
-    const viewControlsResolved = resolveRectangleCollision(body, paddedViewControls, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes);
-    const footerResolved = resolveRectangleCollision(body, footerBounds, width, height, ["Left", "Right", "Top"], bouncedAxes);
+    const coverResolved = resolveRectangleCollision(body, paddedCover, width, height, ALL_EXITS, bouncedAxes);
+    const nowBarHeaderResolved = resolveRectangleCollision(body, paddedNowBarHeader, width, height, ALL_EXITS, bouncedAxes);
+    const viewControlsResolved = resolveRectangleCollision(body, paddedViewControls, width, height, ALL_EXITS, bouncedAxes);
+    const footerResolved = resolveRectangleCollision(body, footerBounds, width, height, FOOTER_EXITS, bouncedAxes);
     if (!clamped && !coverResolved && !nowBarHeaderResolved && !viewControlsResolved && !footerResolved) return;
   }
   if (!intersectsRectangle(body, coverBounds) && !intersectsRectangle(body, nowBarHeaderBounds) && !intersectsRectangle(body, viewControlsBounds)) {
@@ -556,10 +576,10 @@ function resolveBodyConstraints(body: GravityBody, width: number, height: number
   // hard boundaries, then use the scale selected from their largest free strip.
   for (let pass = 0; pass < 4; pass += 1) {
     const clamped = constrainToStage(body, width, height, bouncedAxes, 0);
-    const coverResolved = resolveRectangleCollision(body, coverBounds, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes, 0);
-    const nowBarHeaderResolved = resolveRectangleCollision(body, nowBarHeaderBounds, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes, 0);
-    const viewControlsResolved = resolveRectangleCollision(body, viewControlsBounds, width, height, ["Left", "Right", "Top", "Bottom"], bouncedAxes, 0);
-    const footerResolved = resolveRectangleCollision(body, footerBounds, width, height, ["Left", "Right", "Top"], bouncedAxes);
+    const coverResolved = resolveRectangleCollision(body, coverBounds, width, height, ALL_EXITS, bouncedAxes, 0);
+    const nowBarHeaderResolved = resolveRectangleCollision(body, nowBarHeaderBounds, width, height, ALL_EXITS, bouncedAxes, 0);
+    const viewControlsResolved = resolveRectangleCollision(body, viewControlsBounds, width, height, ALL_EXITS, bouncedAxes, 0);
+    const footerResolved = resolveRectangleCollision(body, footerBounds, width, height, FOOTER_EXITS, bouncedAxes);
     if (!clamped && !coverResolved && !nowBarHeaderResolved && !viewControlsResolved && !footerResolved) break;
   }
   constrainToStage(body, width, height, bouncedAxes, 0);

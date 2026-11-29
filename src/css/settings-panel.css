@@ -337,6 +337,74 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay {
     }
   }
 
+  /* A subcategory inside a tab: a quiet caption over its rows, aligned with the
+     row labels. Smaller than the section title so the tab name stays on top. */
+  .sl-sp-subsection {
+    /* Room for the sticky header when a jump lands here. */
+    scroll-margin-top: var(--space-4);
+
+    & + & {
+      margin-top: var(--space-4);
+    }
+
+    /* Every row hid itself (user-hidden settings). */
+    &:not(:has(.sl-sp-row)) {
+      display: none;
+    }
+  }
+
+  .sl-sp-subsection-title {
+    margin: 0;
+    padding: var(--space-2) var(--space-3) var(--space-1);
+    color: var(--color-text-secondary);
+    font-size: var(--text-caption-size) !important;
+    font-weight: var(--w-semibold);
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+  }
+
+  .sl-sp-subchips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 0 8px;
+  }
+
+  .sl-sp-subchip {
+    appearance: none;
+    border: 0;
+    background: var(--accent-tint-bg);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    color: var(--color-text-secondary);
+    border-radius: var(--radius-pill);
+    padding: 4px 11px;
+    font-size: var(--text-caption-size) !important;
+    font-weight: var(--w-medium);
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+    &:hover,
+    &.sl-sp-subchip--active {
+      background: var(--accent-tint-bg-hover);
+      box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      color: var(--color-text-primary);
+    }
+
+    &:focus-visible {
+      background: var(--accent-tint-bg-hover);
+      box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 0 0 2px var(--hairline-strong);
+      color: var(--color-text-primary);
+      outline: none;
+    }
+  }
+
+  .sl-sp-row--nested {
+    margin-left: var(--space-4);
+    padding-left: calc(var(--space-3) + 4px);
+    border-left: 2px solid var(--hairline);
+  }
+
   .sl-sp-row {
     display: flex;
     align-items: center;
@@ -465,6 +533,33 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay {
       font-weight: var(--w-medium);
       color: var(--color-status-warning);
       line-height: 1.4;
+    }
+
+    /* Clickable "suggested for this renderer" value inside a row note. */
+    .sl-suggestion {
+      color: var(--color-text-secondary);
+      font-weight: var(--w-regular);
+    }
+
+    .sl-suggestion-chip {
+      border: none;
+      border-radius: var(--radius-sm);
+      margin-left: 6px;
+      padding: 2px 9px;
+      font-size: var(--text-caption-size) !important;
+      font-weight: var(--w-semibold);
+      cursor: pointer;
+      background: var(--accent-tint-bg);
+      color: var(--color-text-primary);
+      box-shadow: inset 0 0 0 1px var(--hairline);
+      transition:
+        background var(--dur-fast) var(--ease-standard),
+        box-shadow var(--dur-fast) var(--ease-standard);
+
+      &:hover {
+        background: var(--accent-tint-bg-hover);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      }
     }
 
     .sl-sp-control {
@@ -881,6 +976,25 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay {
 
   .sl-sp-page--back {
     animation: sl-sp-page-in-back 0.22s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  /* ── Layout swap (classic ⇄ new settings) ─────────────────────────────
+     Not navigation, so no direction: the old layout settles a beat, the new
+     one fades in at the same ease the page slides use. */
+  .sl-layout-swap {
+    transition:
+      opacity 0.14s cubic-bezier(0.23, 1, 0.32, 1),
+      transform 0.14s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .sl-layout-swap--out {
+    opacity: 0;
+    transform: scale(0.985);
+    pointer-events: none;
+  }
+
+  .sl-layout-swap--in {
+    animation: sl-layout-swap-in 0.22s cubic-bezier(0.23, 1, 0.32, 1) both;
   }
 
   /* Sub-panel header — holds the back affordance above the rows. */
@@ -1684,6 +1798,7 @@ sl-generic-modal.SpicyLyricsModal .sl-modal-overlay {
 .slmodal-settingsPanel .sl-modal-main-section,
 .slmodal-settingsPanel .sl-modal-content,
 .slmodal-settingsPanel .sl-sp-page,
+.slmodal-settingsPanel .sl-layout-swap,
 .slmodal-settingsPanel .sl-modal-content > div:has(> .sl-sp-panel--settings),
 .slmodal-animatorPreview .sl-modal-main-section,
 .slmodal-animatorPreview .sl-modal-content,
@@ -1891,6 +2006,13 @@ sl-generic-modal.SpicyLyricsModal:not(.Exp_NewSettingsDesign) .sl-modal.slmodal-
   }
 }
 
+@keyframes sl-layout-swap-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
 /* Keep the fade (it explains that the content changed); drop the movement. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes sl-sp-page-in-forward {
@@ -1903,6 +2025,16 @@ sl-generic-modal.SpicyLyricsModal:not(.Exp_NewSettingsDesign) .sl-modal.slmodal-
     from {
       opacity: 0;
     }
+  }
+
+  @keyframes sl-layout-swap-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  sl-generic-modal.SpicyLyricsModal .sl-modal-overlay .sl-layout-swap {
+    transition: none;
   }
 }
 

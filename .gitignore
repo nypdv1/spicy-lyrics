@@ -189,3 +189,6 @@ api-backend/
 docs/
 
 perf/
+
+# CDP capture output
+scripts/capture/frames/

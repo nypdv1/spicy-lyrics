@@ -3,7 +3,7 @@ import type { KawarpVideoOptions } from "@kawarp/core";
 import { isExperimentEnabled } from "../../utils/experiments.ts";
 import { onAnimationFrame } from "../../utils/AnimationFrameLoop.ts";
 import Logger from "../../utils/Logger.ts";
-import ApplyDynamicBackground, { KawarpMap } from "./dynamicBackground.ts";
+import ApplyDynamicBackground, { IsKawarpSuspended, KawarpMap } from "./dynamicBackground.ts";
 
 const npvCanvasLogger = new Logger("NPV Canvas Background");
 
@@ -109,6 +109,8 @@ onAnimationFrame((timestamp) => {
   if (
     !kawarp ||
     !isExperimentEnabled("npvCanvasBackground") ||
+    document.hidden ||
+    IsKawarpSuspended(NPV_KAWARP_KEY) ||
     document.body.classList.contains(NPV_CARD_EXPANDED_CLASS)
   ) {
     if (followedKawarp) stopFollowing();

@@ -60,6 +60,27 @@ export function GuideIcon({ size = 16, className }: IconProps) {
   );
 }
 
+export function FlowIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">
+      <rect x="5.5" y="3" width="5" height="10" rx="1" stroke="currentColor" strokeWidth="1.4"/>
+      <path d="M1.5 4.5 4 5v6l-2.5.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
+      <path d="M14.5 4.5 12 5v6l2.5.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
+    </svg>
+  );
+}
+
+export function ListIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">
+      <path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
+      <circle cx="2.5" cy="4.5" r="1" fill="currentColor"/>
+      <circle cx="2.5" cy="8" r="1" fill="currentColor"/>
+      <circle cx="2.5" cy="11.5" r="1" fill="currentColor"/>
+    </svg>
+  );
+}
+
 export function DatabaseIcon({ size = 16, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">

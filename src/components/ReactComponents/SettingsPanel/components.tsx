@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useEffect, useRef, useState } from "rea
 import { createPortal } from "react-dom";
 import { useStore } from "@nanostores/react";
 import { $allowHidingSettings, $hiddenSettingIds, $hideHidingIcon } from "../../../utils/stores.ts";
+import { getSubcategory, type SettingsSubcategoryId } from "./settingsCatalog.ts";
 
 export const HiddenSettingsContext = React.createContext(false);
 export const ShowHiddenSettingsInSearchContext = React.createContext(false);
@@ -20,18 +21,20 @@ export function Row({
   disabledReason,
   labelAccessory,
   stacked,
+  nested,
   settingId,
   note,
 }: {
   label: string;
   description?: string;
   /** Why the setting isn't taking effect right now, shown under the description. */
-  note?: string | false;
+  note?: React.ReactNode;
   children: React.ReactNode;
   disabled?: boolean;
   disabledReason?: string;
   labelAccessory?: React.ReactNode;
   stacked?: boolean;
+  nested?: boolean;
   settingId?: string;
 }) {
   const showHidden = useContext(HiddenSettingsContext);
@@ -47,7 +50,7 @@ export function Row({
   };
   return (
     <div
-      className={`sl-sp-row sl-list-row${disabled ? " sl-sp-row--disabled" : ""}${stacked ? " sl-sp-row--stacked" : ""}`}
+      className={`sl-sp-row sl-list-row${disabled ? " sl-sp-row--disabled" : ""}${stacked ? " sl-sp-row--stacked" : ""}${nested ? " sl-sp-row--nested" : ""}`}
     >
       <div className="sl-sp-label-area">
         {settingId && settingId !== "advanced-hide-settings" && ((showHidden && isHidden) || (allowHidingSettings && !hideHidingIcon)) && (
@@ -224,6 +227,23 @@ export function Slider({
 
 export function SectionTitle({ children }: { children: React.ReactNode }) {
   return <p className="sl-sp-section-title">{children}</p>;
+}
+
+/**
+ * One subcategory of a tab: its heading from the catalog, then its rows. Renders
+ * nothing when no row is left after search and visibility filtering, so a heading
+ * never sits over an empty group. Rows that hide themselves inside `Row` are
+ * covered by CSS on `.sl-sp-subsection`.
+ */
+export function Subsection({ id, children }: { id: SettingsSubcategoryId; children: React.ReactNode }) {
+  if (React.Children.toArray(children).length === 0) return null;
+  const titleId = `sl-sp-sub-${id}-title`;
+  return (
+    <section className="sl-sp-subsection" id={`sl-sp-sub-${id}`} data-subcategory={id} aria-labelledby={titleId}>
+      <h3 className="sl-sp-subsection-title" id={titleId}>{getSubcategory(id).label}</h3>
+      {children}
+    </section>
+  );
 }
 
 export function SearchBar({ value, onChange }: { value: string; onChange: (v: string) => void }) {

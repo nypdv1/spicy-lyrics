@@ -17,8 +17,8 @@ const lead = (start: number, end: number, wordsFrom = start): Line => ({
 const bg = (start: number, end: number): Line => ({ StartTime: start, EndTime: end, BGLine: true });
 
 let failures = 0;
-const expect = (name: string, lines: Line[], at: number, want: number | null) => {
-  const got = PickScrollLineIndex(lines, at);
+const check = (name: string, lines: Line[], at: number, want: number | null, newestWins = false) => {
+  const got = PickScrollLineIndex(lines, at, newestWins);
   if (got !== want) {
     failures++;
     console.log(`FAIL ${name} @${at}: want ${want}, got ${got}`);
@@ -26,6 +26,10 @@ const expect = (name: string, lines: Line[], at: number, want: number | null) =>
     console.log(`ok   ${name} @${at}: ${got}`);
   }
 };
+const expect = (name: string, lines: Line[], at: number, want: number | null) =>
+  check(name, lines, at, want);
+const expectNewest = (name: string, lines: Line[], at: number, want: number | null) =>
+  check(name, lines, at, want, true);
 
 {
   // Line 0 runs into line 1 but ends before line 2 starts: the view stays on line 0.
@@ -94,6 +98,21 @@ const expect = (name: string, lines: Line[], at: number, want: number | null) =>
 
 {
   expect("nothing active", [lead(0, 1_000), lead(2_000, 3_000)], 1_500, null);
+  expectNewest("newest wins: nothing active", [lead(0, 1_000), lead(2_000, 3_000)], 1_500, null);
+}
+
+{
+  // Next Line Takes Over: a line still singing hands the anchor to the line
+  // that just started, background vocal tail or not.
+  const lines = [lead(0, 3_000), bg(500, 3_500), lead(1_000, 2_000)];
+  expectNewest("newest wins: still-going line yields", lines, 1_500, 2);
+  expectNewest("newest wins: before the next starts", lines, 500, 0);
+  expectNewest("newest wins: after both end", lines, 3_600, null);
+
+  // A background vocal active ahead of its own lead resolves to that lead —
+  // the anchor doesn't move early.
+  const ahead = [lead(0, 1_000), lead(1_500, 3_000, 2_000), bg(1_500, 2_500)];
+  expectNewest("newest wins: bg leading into its line", ahead, 1_600, 1);
 }
 
 if (failures) throw new Error(`${failures} scroll target check(s) failed`);

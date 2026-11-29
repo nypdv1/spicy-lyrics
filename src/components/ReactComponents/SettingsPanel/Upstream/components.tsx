@@ -35,7 +35,7 @@ export function Row({
   /** Shown under the description while the row is disabled, so the way out is in plain sight. */
   disabledReason?: string;
   /** Shown under the description whether or not the row is disabled, e.g. another setting overriding it. */
-  note?: string;
+  note?: React.ReactNode;
   stacked?: boolean;
   /** Inline tag after the label, e.g. a "Forced on" marker. */
   badge?: React.ReactNode;

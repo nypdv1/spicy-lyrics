@@ -791,3 +791,26 @@
   text-underline-offset: 0.18em;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
 }
+
+/* Darkened & blurred Canvas/motion artwork behind popup lyrics instead of Kawarp. */
+.spicy-pip-wrapper #SpicyLyricsPage .ContentBox > video.PopupLyricsArtworkBg {
+  position: absolute;
+  inset: -24px;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(22px) brightness(0.42) saturate(1.25);
+  opacity: 0;
+  transition: opacity 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.spicy-pip-wrapper #SpicyLyricsPage .ContentBox > video.PopupLyricsArtworkBg.Visible {
+  opacity: 1;
+}
+
+.spicy-pip-wrapper #SpicyLyricsPage.PopupLyricsArtworkActive .ContentBox > canvas.spicy-dynamic-bg {
+  opacity: 0;
+  transition: opacity 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+}

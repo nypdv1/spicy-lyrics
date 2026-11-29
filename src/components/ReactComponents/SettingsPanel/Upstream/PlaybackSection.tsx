@@ -166,8 +166,8 @@ const groups: GroupDef[] = [
       {
         id: "scrollMotionBlurMode",
         label: "Motion Blur Style",
-        description: "Smooth uses a fast GPU blur; Directional stretches lines vertically like a camera streak (heavier).",
-        keywords: "motion blur style smooth directional vertical streak",
+        description: "Smooth softens the whole list; Directional leaves a fading trail behind each line as it moves (heavier).",
+        keywords: "motion blur style smooth directional vertical streak trail",
         useDisabled: () => !useStore($scrollMotionBlur) && "Turn on Scroll Motion Blur to change this.",
         Control: ({ disabled, label }) => (
           <Select

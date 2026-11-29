@@ -2,7 +2,7 @@ import { useStore } from "@nanostores/react";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { $experimentOverrides } from "../../../../utils/experiments.ts";
 import { $ttmlReviewer, isHeldByReviewer, REVIEWER_LOCK_REASON } from "../../../../utils/ttmlReviewer.ts";
-import { $lyricsRendererPaused, $rememberSettingsMenuLocation } from "../../../../utils/stores.ts";
+import { $lyricsRendererPaused, $rememberSettingsMenuLocation, $useUpstreamSettingsLayout } from "../../../../utils/stores.ts";
 import { PAGE_BACKGROUND_KEY, SetKawarpSuspended } from "../../../DynamicBG/dynamicBackground.ts";
 import { $settingsMenuLocation } from "../../../../utils/uiState.ts";
 import { PopupModal } from "../../../Modal.ts";
@@ -13,7 +13,7 @@ import { backgroundSection } from "./BackgroundSection.tsx";
 import { BugReportPane, bugReportSection } from "./BugReportSection.tsx";
 import { Highlight, PeekContext, Row, SearchBar, SettingsNavContext } from "./components.tsx";
 import { experimentsSection } from "./ExperimentsSection.tsx";
-import { AboutIcon, ChevronIcon, CloseIcon, PeekIcon } from "./icons.tsx";
+import { AboutIcon, ChevronIcon, CloseIcon, LayoutSwitchIcon, PeekIcon } from "./icons.tsx";
 import { interfaceSection } from "./InterfaceSection.tsx";
 import { lyricsSection } from "./LyricsSection.tsx";
 import {
@@ -25,6 +25,7 @@ import {
   searchTerms,
 } from "./model.ts";
 import { playbackSection } from "./PlaybackSection.tsx";
+import { PresetsPane, presetsSection } from "./PresetsSection.tsx";
 import { ReviewerPane, reviewerSection } from "./ReviewerSection.tsx";
 import { sourcesSection } from "./SourcesSection.tsx";
 
@@ -44,6 +45,7 @@ const SECTIONS: SectionDef[] = [
   appearanceSection,
   experimentsSection,
   advancedSection,
+  presetsSection,
   bugReportSection,
   reviewerSection,
   aboutSection,
@@ -347,6 +349,15 @@ export default function SettingsPanel({ onManageAnimator }: { onManageAnimator?:
           ) : (
             Accessory && <Accessory />
           )}
+          <button
+            type="button"
+            className="sl-us-layout-switch"
+            aria-label="Switch to the classic settings layout"
+            title="Switch to the classic settings layout"
+            onClick={() => $useUpstreamSettingsLayout.set(false)}
+          >
+            {LayoutSwitchIcon}
+          </button>
           {canPeek && (
             <button
               type="button"
@@ -431,6 +442,8 @@ export default function SettingsPanel({ onManageAnimator }: { onManageAnimator?:
               <ReviewerPane labelOf={settingLabel} />
             ) : section.id === "bug" ? (
               <BugReportPane />
+            ) : section.id === "presets" ? (
+              <PresetsPane />
             ) : (
               <>
                 {section.intro && <p className="sl-us-intro">{section.intro}</p>}

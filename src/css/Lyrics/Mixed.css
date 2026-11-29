@@ -46,7 +46,6 @@
   flex-wrap: wrap;
   transition: opacity 0.2s cubic-bezier(0.61, 1, 0.88, 1);
   font-size: var(--font-size) !important;
-  will-change: transform, opacity;
 }
 
 #SpicyLyricsPage.SpicyRenderer .LyricsContainer .LyricsContent .line .word,

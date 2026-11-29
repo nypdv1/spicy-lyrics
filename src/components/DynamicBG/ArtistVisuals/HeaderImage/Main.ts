@@ -14,10 +14,8 @@ export default async function ApplyContent(
   if (!TrackId || !ArtistId) throw new Error("Invalid URIs");
   const Cached: any = await ArtistVisuals.CacheStore.GetItem(ArtistId);
 
-  if (Cached) {
-    if (Cached.Result) {
-      return GetHeaderUrl(Cached.Result);
-    }
+  if (Cached && Cached.Result !== undefined) {
+    return GetHeaderUrl(Cached.Result);
   }
 
   return Continue();

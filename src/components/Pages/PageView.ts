@@ -603,6 +603,8 @@ async function DestroyPage() {
   CleanupScrollEvents();
   PageResizeListener?.disconnect(); // Disconnect the observer
   PageResizeListener = null;
+  pinnedFooterObserver?.disconnect();
+  pinnedFooterObserver = null;
   $lyricsContainerExists.set(false);
   $lyricsRendererPaused.set(false);
   DestroyAllLyricsContainers();

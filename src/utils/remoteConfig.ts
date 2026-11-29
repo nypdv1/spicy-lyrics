@@ -134,6 +134,21 @@ export const DEFAULT_REMOTE_CONFIG = {
     timeoutMs: 5000,
     intervalMs: 15000,
   },
+  client_requirements: {
+    bt: false,
+  },
+  clientChecks: {
+    noticeDelayMs: 600,
+    silentWaitMs: 15000,
+    runTimeoutMs: 25000,
+    refreshBeforeMs: 1800000,
+    intakeTimeoutMs: 10000,
+    sessionWaitMs: 10000,
+    heldRetryMs: 600000,
+    failBackoffBaseMs: 60000,
+    failBackoffMaxMs: 1800000,
+    skipCooldownMs: 1800000,
+  },
 };
 
 export type RemoteConfig = typeof DEFAULT_REMOTE_CONFIG;

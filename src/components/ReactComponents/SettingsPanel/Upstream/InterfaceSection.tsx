@@ -18,6 +18,7 @@ import {
   $nowBarForMovingArtwork,
   $popupLyricsAllowed,
   $popupShowsCover,
+  $popupLyricsArtworkBg,
   $popupCoverArtwork,
   $popupCoverWhenNoLyrics,
   POPUP_COVER_ARTWORK_OPTIONS,
@@ -27,7 +28,6 @@ import {
   $removeSpotifyLyricsButton,
   $showNoLyricsNotice,
   $showVolumeSlider,
-  $showVolumeSliderFullscreen,
   $viewControlsPosition,
   type MotionArtworkPriority,
   type ReleaseYearPosition,
@@ -147,13 +147,6 @@ const groups: GroupDef[] = [
           const value = useStore($alwaysShowInFullscreen);
           return <Select label={label} value={value === "All" ? "Both" : value} options={["None", "Controls", "Time", "Both"]} onChange={(v) => $alwaysShowInFullscreen.set(v)} />;
         },
-      },
-      {
-        id: "fullscreenVolumeSlider",
-        label: "Fullscreen Volume Slider",
-        description: "Show a volume slider in fullscreen and Cinema View.",
-        keywords: "volume cinema",
-        Control: ({ label }) => <Select label={label} value={useStore($showVolumeSliderFullscreen)} options={["Off", "Left", "Right", "Below"]} onChange={(v) => $showVolumeSliderFullscreen.set(v)} />,
       },
       {
         id: "hideNowBarInCinema",
@@ -375,6 +368,20 @@ const groups: GroupDef[] = [
             labels={POPUP_COVER_ARTWORK_OPTIONS.map((o) => POPUP_COVER_ARTWORK_LABELS[o])}
             onChange={(v) => $popupCoverArtwork.set(v as PopupCoverArtwork)}
             disabled={disabled}
+          />
+        ),
+      },
+      {
+        id: "popupLyricsArtworkBg",
+        label: "Canvas / Motion Behind Popup Lyrics",
+        description:
+          "In the popup mini player, show darkened and blurred Canvas or motion artwork behind the lyrics instead of the dynamic background. Follows your Popup Cover Animation choice.",
+        keywords: "popup mini player lyrics background canvas motion artwork blur darkened",
+        Control: ({ label }) => (
+          <Toggle
+            label={label}
+            checked={useStore($popupLyricsArtworkBg)}
+            onChange={(v) => $popupLyricsArtworkBg.set(v)}
           />
         ),
       },

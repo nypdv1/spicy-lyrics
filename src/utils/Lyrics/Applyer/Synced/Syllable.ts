@@ -229,6 +229,8 @@ function findVocalStutters(syllables: SyllableData[], phrases: boolean): Syllabl
     const nextText = (target.Text ?? "").replace(dashAtStart, "").trimStart();
     let repeatsPrefix = !!prefix && lettersOnly(nextText).startsWith(prefix);
     let phraseLength = 1;
+    // Words in the repeat that follows; fewer than phraseLength when it's cut off sooner.
+    let targetLength = 1;
     let suffixStutter = false;
     // A stutter can repeat a whole phrase, while the dash is only carried by
     // its final timed word: `Wake` + `up—`, `wake` + `up—`, `wake` + `up`.
@@ -247,19 +249,44 @@ function findVocalStutters(syllables: SyllableData[], phrases: boolean): Syllabl
           const destinationText = phraseIndex === 0
             ? destination.replace(dashAtStart, "").trimStart()
             : destination;
-          return lettersOnly(sourceText) !== "" && lettersOnly(sourceText) === lettersOnly(destinationText);
+          const sourceLetters = lettersOnly(sourceText);
+          const destinationLetters = lettersOnly(destinationText);
+          if (sourceLetters === "") return false;
+          // The dashed word that ends the phrase can be cut off, as a single
+          // stuttered word can (`te-` + `test`): `what the f—` + `what the fuck`.
+          return phraseIndex === candidateLength - 1
+            ? destinationLetters.startsWith(sourceLetters)
+            : sourceLetters === destinationLetters;
         });
         if (phraseRepeats) {
           repeatsPrefix = true;
           phraseLength = candidateLength;
+          targetLength = candidateLength;
           break;
         }
       }
+      
+      for (let candidateLength = 2; !repeatsPrefix && candidateLength <= maximumPhraseLength; candidateLength++) {
+        const prefixStart = index - candidateLength + 1;
+        for (let phraseIndex = 0; phraseIndex < candidateLength - 1; phraseIndex++) {
+          const source = repaired[prefixStart + phraseIndex]?.Text ?? "";
+          const destination = repaired[targetIndex + phraseIndex]?.Text ?? "";
+          const sourceLetters = lettersOnly(source);
+          const destinationLetters = lettersOnly(
+            phraseIndex === 0 ? destination.replace(dashAtStart, "").trimStart() : destination
+          );
+          if (sourceLetters === "" || destinationLetters === "") break;
+          if (phraseIndex > 0 && dashAtEnd.test(destination) && sourceLetters.startsWith(destinationLetters)) {
+            repeatsPrefix = true;
+            phraseLength = candidateLength;
+            targetLength = phraseIndex + 1;
+            break;
+          }
+          if (sourceLetters !== destinationLetters) break;
+        }
+      }
     }
-    // A shortened repeat can be the tail of the word instead: `mis` +
-    // `sile`, `-ile`. The visible word remains `missile`, replaying when its
-    // final `ile` is stuttered. Walk the authored word back before comparing
-    // so timed syllables are treated as one spelling.
+   
     let suffixStart = index;
     if (!repeatsPrefix && movesDashToCurrent) {
       while (suffixStart > 0 && repaired[suffixStart - 1].IsPartOfWord) suffixStart--;
@@ -287,9 +314,9 @@ function findVocalStutters(syllables: SyllableData[], phrases: boolean): Syllabl
       prefixStart: suffixStutter ? suffixStart : index - phraseLength + 1,
       prefixEnd: index,
       targetStart: targetIndex,
-      targetEnd: targetIndex + phraseLength - 1,
+      targetEnd: targetIndex + targetLength - 1,
       displayStart: suffixStutter ? suffixStart : targetIndex,
-      displayEnd: suffixStutter ? index : targetIndex + phraseLength - 1,
+      displayEnd: suffixStutter ? index : targetIndex + targetLength - 1,
       suffix: suffixStutter,
     });
   }
@@ -326,9 +353,7 @@ function collapseVocalStutters(
 
     const lastMatch = group[group.length - 1];
     const last = lastMatch.targetEnd;
-    // `missile-ile`: keep the authored `mis` + `sile` layout. Only the final
-    // syllable receives the repeat timings, so its `-ile` cue replays that
-    // syllable instead of replaying the complete visible word.
+  
     if (group.every((entry) => entry.suffix)) {
       const parts = syllables.slice(group[0].prefixStart, group[0].prefixEnd + 1);
       const ending = parts[parts.length - 1];
@@ -352,28 +377,58 @@ function collapseVocalStutters(
       groupIndex++;
       continue;
     }
-    // `How this—`, `How this—`, `How this`: a repeated phrase keeps its words
-    // separate. Each word of the final repeat replays at the same word's cue
-    // in every earlier repeat, so `How` and `this` restart one after another.
-    const phraseLength = lastMatch.targetEnd - lastMatch.targetStart + 1;
-    const repeatsWordByWord = phraseLength > 1 && group.every((entry) =>
-      !entry.suffix &&
-      entry.prefixEnd - entry.prefixStart + 1 === phraseLength &&
-      entry.targetEnd - entry.targetStart + 1 === phraseLength
-    );
+   
+    const repeats = [
+      { start: group[0].prefixStart, length: group[0].prefixEnd - group[0].prefixStart + 1 },
+      ...group.map((entry) => ({ start: entry.targetStart, length: entry.targetEnd - entry.targetStart + 1 })),
+    ];
+    const finalRepeat = repeats[repeats.length - 1];
+    const letters = (text: string | undefined) =>
+      (text ?? "").replace(STUTTER_DASH_AT_END, "").normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase();
+    // The final repeat is the full phrase. When an earlier repeat ran longer
+    // than the match found for it, take in the final repeat's following words
+    // too, as long as each continues the word the earlier repeat had there.
+    let phraseLength = finalRepeat.length;
+    const longest = Math.max(...repeats.map((repeat) => repeat.length));
+    while (phraseLength < longest) {
+      const next = syllables[finalRepeat.start + phraseLength];
+      const nextLetters = letters(next?.Text);
+      const continues = !!next && nextLetters !== "" && repeats.every((repeat) =>
+        repeat.length <= phraseLength ||
+        nextLetters.startsWith(letters(syllables[repeat.start + phraseLength].Text))
+      );
+      if (!continues) break;
+      phraseLength++;
+    }
+    // Repeats of one length, or a group with a repeat cut off sooner than the one
+    // before it (only that match makes a repeat shorter than its source). Any
+    // other mix keeps the joined display below, as it always has.
+    const sameLength = repeats.every((repeat) => repeat.length === finalRepeat.length);
+    const cutSooner = group.some((entry) => entry.targetEnd - entry.targetStart < entry.prefixEnd - entry.prefixStart) &&
+      repeats.every((repeat) => repeat.length > 1);
+    if (sameLength) phraseLength = finalRepeat.length;
+    const repeatsWordByWord = phraseLength > 1 && group.every((entry) => !entry.suffix) &&
+      (sameLength || cutSooner) &&
+      repeats.every((repeat) => repeat.length <= phraseLength);
     if (repeatsWordByWord) {
-      const repeatStarts = [group[0].prefixStart, ...group.map((entry) => entry.targetStart)];
       const stripDashes = (text: string | undefined, first: boolean) => {
         if (text === undefined) return undefined;
         const trimmed = text.replace(STUTTER_DASH_AT_END, "");
         return first ? trimmed.replace(/^\s*[-‐-―]\s*/u, "") : trimmed;
       };
       for (let wordIndex = 0; wordIndex < phraseLength; wordIndex++) {
-        const word = syllables[lastMatch.targetStart + wordIndex];
+        const word = syllables[finalRepeat.start + wordIndex];
         // CueTime is when that repeat's first word starts: the whole phrase
         // goes back to unsung there, not each word only at its own cue. A word
         // already stuttered inside a repeat (`I-I`) brings all its replays.
-        const ranges = repeatStarts.flatMap((start) => {
+        // A repeat cut off before this word still restarts the phrase, so the
+        // word goes back to waiting at that cue: its range there is the final
+        // repeat's, which hasn't started yet, until that repeat's own cue.
+        const ranges = repeats.flatMap(({ start, length }) => {
+          if (wordIndex >= length && start !== finalRepeat.start) {
+            const next = (word.RestartRanges ?? [word])[0];
+            return [{ StartTime: next.StartTime, EndTime: next.EndTime, CueTime: syllables[start].StartTime }];
+          }
           const part = syllables[start + wordIndex];
           const CueTime = syllables[start].StartTime;
           return (part.RestartRanges ?? [part]).map((range) => ({
@@ -396,7 +451,8 @@ function collapseVocalStutters(
           RestartRanges: ranges,
         });
       }
-      index = last;
+      // Past the final repeat, including any words it took in above.
+      index = Math.max(last, finalRepeat.start + phraseLength - 1);
       groupIndex++;
       continue;
     }

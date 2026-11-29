@@ -11,6 +11,12 @@ import { ParseTTML } from "./manager/parseTTML.ts";
 import { GetExpireStore } from "../../modules/Store.ts";
 import { fetchLyricsFromProviders, LOCAL_FILE_SOURCES } from "./ExternalSources.ts";
 import {
+  ClientCheckNudge,
+  ClientCheckRemount,
+  IsClientCheckEnabled,
+  IsClientCheckRecheck,
+} from "../ClientCheck/index.ts";
+import {
   normalizeLyricsSourceOrder,
   type LyricsSourceProviderId,
 } from "./LyricsSourcePreferences.ts";
@@ -188,6 +194,7 @@ export default async function fetchLyrics(
   const existingFetch = inFlightLyricsFetches.get(fetchKey);
   if (existingFetch) {
     if (isCurrentTrack(uri) && !options.keepCurrentLyricsVisible) ShowLoaderContainer(uri);
+    ClientCheckRemount();
     const result = await existingFetch;
     return isCurrentTrack(uri) ? result : null;
   }
@@ -201,6 +208,9 @@ export default async function fetchLyrics(
     if (inFlightLyricsFetches.get(fetchKey) === promise) {
       inFlightLyricsFetches.delete(fetchKey);
     }
+    // A finished fetch is a good moment to surface the check card: the user is
+    // on the page and no fetch needs its attention right now.
+    ClientCheckNudge();
   }
 }
 
@@ -265,7 +275,9 @@ async function fetchLyricsInternal(
   const savedLyricsData = $currentLyricsData.get();
 
   // Dev builds always refetch, except for an upload that nothing could refetch.
-  if (savedLyricsData && (!isDev || HoldsTemporaryUpload(uri))) {
+  // A fetch denied by the client check is flagged for recheck: once a pass
+  // exists the saved (downgraded) copy must not stand in for a fresh query.
+  if (savedLyricsData && (!isDev || HoldsTemporaryUpload(uri)) && !IsClientCheckRecheck(uri)) {
     try {
       if (savedLyricsData.startsWith("NO_LYRICS:")) {
         const savedUri = savedLyricsData.slice("NO_LYRICS:".length);
@@ -341,7 +353,7 @@ async function fetchLyricsInternal(
     return ["local-track", 400];
   }
 
-  if (LyricsStore) {
+  if (LyricsStore && !IsClientCheckRecheck(uri)) {
     try {
       const lyricsFromCache = await LyricsStore.GetItem(trackId);
       // Romaji in the other Japanese spelling is fetched and romanized again.
@@ -412,7 +424,10 @@ async function fetchLyricsInternal(
 
     // Lyrics whose romanization was cut short (the Japanese dictionary still loading,
     // say) aren't cached, so the next play romanizes them in full.
-    if (LyricsStore && romanizedInFull) {
+    // A denied (downgraded) answer is never cached: once a pass is held the
+    // next fetch has to reach the backend again for the real lyrics.
+    const checkDenied = IsClientCheckEnabled() && providerResult?.clientValidationState === 0;
+    if (LyricsStore && romanizedInFull && !checkDenied) {
       try {
         await LyricsStore.SetItem(trackId, lyricsWithId);
       } catch (error) {

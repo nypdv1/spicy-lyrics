@@ -278,7 +278,17 @@ const createLetterSprings = () => {
 
 // Simple Lyrics Mode, its Refreshed look, Space Gravity and the renderer style all
 // decide which curves apply (simpleFamily, isBloomRenderer).
+// A Sung line whose springs have come to rest is skipped until something its
+// resting values depend on changes. Curves and tuning are the only inputs that
+// change while a line stays Sung, so rebuilding either bumps this and every
+// resting line runs again until it settles on the new values.
+let restGeneration = 0;
+// The spring groups a Sung line stepped this frame, so a line coming to rest can
+// put them exactly on their goals. Reused across lines to avoid allocating.
+const restingSprings: Record<string, any>[] = [];
+
 const rebuildStyleSplines = () => {
+  restGeneration++;
   rebuildAnimatorTuning();
   DotOpacitySpline = GetSpline(getDotOpacityRange(simpleFamily()));
 };
@@ -454,7 +464,7 @@ function getRefreshedFlame(
 
 // A word sung in several split syllables swells as one: the flame is worked out
 // once a frame over all its letters and each syllable takes its own slice.
-let _groupFlames = new Map<object, RefreshedFlameState>();
+const _groupFlames = new Map<object, RefreshedFlameState>();
 let _groupFlamesAt = NaN;
 
 const sliceFlame = (flame: RefreshedFlameState, from: number, count: number): RefreshedFlameState =>
@@ -478,7 +488,7 @@ function getWordFlame(word: SyllableLead, position: number): RefreshedFlameState
     );
   }
   if (position !== _groupFlamesAt) {
-    _groupFlames = new Map();
+    _groupFlames.clear();
     _groupFlamesAt = position;
   }
   let flame = _groupFlames.get(group);
@@ -944,13 +954,24 @@ function markSungAfterActive(
 // The virtualizer only sees class changes on mounted rows, so lines flipped
 // while unmounted are handed to it after the pass, to resize their rows.
 let bgGroupsMarked = false;
+// Whether the current lines array holds any background lines, checked once
+// per array (each apply makes a new one): songs without background vocals
+// skip the per-frame scan below entirely.
+let bgCheckedLines: unknown[] | null = null;
+let bgLinesExist = false;
 const bgDetachedFlips: HTMLElement[] = [];
 function markBackgroundGroups(
   lines: { HTMLElement: HTMLElement; StartTime: number; EndTime: number; BGLine?: boolean }[],
   position: number,
   enabled: boolean
 ): void {
-  if (!enabled && !bgGroupsMarked) return;
+  if (lines !== bgCheckedLines) {
+    bgCheckedLines = lines;
+    bgLinesExist = lines.some((line) => line.BGLine === true);
+    // A fresh array's elements can't carry stale marks.
+    if (!bgLinesExist) bgGroupsMarked = false;
+  }
+  if (!bgLinesExist || (!enabled && !bgGroupsMarked)) return;
   bgGroupsMarked = enabled;
   let leadState: "NotSung" | "Active" | "Sung" = "NotSung";
   let leadStart = 0;
@@ -1251,6 +1272,7 @@ let lastPlaybackPosition: number | null = null;
 // LyricsObject imports this module too. Read live models only after startup,
 // never from the immediate callback of a module-level subscribe().
 $animatorValues.listen(() => {
+  restGeneration++;
   rebuildAnimatorTuning();
   Blurring_LastLine = null;
   const position = lastPlaybackPosition === null ? null
@@ -1673,9 +1695,14 @@ function syncLyricVideoCurrentLine(
 let lastAnimateFrameTime = 0;
 
 export function Animate(position: number): void {
-  const ProcessedPosition = position + timeOffset - (simpleFamily() ? 33.5 : 0);
+  // Frame invariants: renderer, mode and thresholds can't move mid-frame, so
+  // each store is read once here instead of per word and per letter.
+  const inSimpleFamily = simpleFamily();
+  const ProcessedPosition = position + timeOffset - (inSimpleFamily ? 33.5 : 0);
   const refreshedSimple =
     isBloomRenderer();
+  const longWordMin = $longWordThreshold.get();
+  const slmRenderType = $simpleLyricsModeRenderingType.get();
   // Spline point split letters wait at before they're sung: shrunk and low
   // normally, plain text under the refreshed wave (which starts from rest).
   const letterRest = refreshedSimple ? 1 : 0;
@@ -1843,6 +1870,7 @@ export function Animate(position: number): void {
         if (line.AnimatedState === "Active" && lineState !== "Sung") dropLineSweep(line.HTMLElement);
         if (line.Settling && lineState !== "Sung") dropLineSweep(line.HTMLElement);
         line.Settling = lineState === "Sung";
+        line.RestGen = undefined;
         setClass(line.HTMLElement, "Settling", line.Settling);
         // Only a line seen turning Sung; one that was already past keeps its own end.
         line.SungAt = lineState === "Sung" && line.AnimatedState === "Active" ? ProcessedPosition : undefined;
@@ -1851,7 +1879,7 @@ export function Animate(position: number): void {
 
       if (lineState === "Active") {
         if (Blurring_LastLine !== index) {
-          applyBlur(arr, index, BlurMultiplier * (isBloomRenderer() ? 1 : $animatorValues.get().blurStrength));
+          applyBlur(arr, index, BlurMultiplier * (refreshedSimple ? 1 : $animatorValues.get().blurStrength));
           //applyScale(arr, index);
           Blurring_LastLine = index;
         }
@@ -1900,6 +1928,20 @@ export function Animate(position: number): void {
         let floatCap = 1;
         for (let wordIndex = 0; wordIndex < words.length; wordIndex++) {
           const word = words[wordIndex];
+          // A resting word is NotSung on constants with no sweep light on it:
+          // same output every frame, so skip the timing object, splines,
+          // springs and style writes. Any state, tuning (restGeneration) or
+          // edge change clears the flag and the full path runs again.
+          if (
+            word.RestGen === restGeneration &&
+            ProcessedPosition < word.StartTime &&
+            (!refreshedSimple || (sweep?.Edges[wordIndex] ?? -Infinity) === -Infinity)
+          ) {
+            // A NotSung word's float is 0; it still has to floor the cap.
+            if (refreshedSimple) floatCap = Math.min(floatCap, 0);
+            continue;
+          }
+          word.RestGen = undefined;
           // Repaired vocal stutters are one displayed word with multiple cues.
           // Use the active cue so its animation restarts for every repetition.
           const timing = getWordTiming(word, ProcessedPosition);
@@ -1916,7 +1958,7 @@ export function Animate(position: number): void {
           // for letter splitting.  Keep that markup intact (so its gradient wipe
           // remains continuous), but let the user-selected threshold still give
           // the span the held-word emphasis.
-          const hasLongWordEffect = !isLetterGroup && word.TotalTime >= $longWordThreshold.get();
+          const hasLongWordEffect = !isLetterGroup && word.TotalTime >= longWordMin;
 
           if (!isDot) {
             if (!word.AnimatorStore) {
@@ -1958,7 +2000,7 @@ export function Animate(position: number): void {
               targetScale = ScaleSpline.at(percentage);
               targetYOffset = YOffsetSpline.at(percentage);
               targetGlow = GlowSpline.at(percentage);
-              if (simpleFamily()) {
+              if (inSimpleFamily) {
                 // The refreshed look runs on to fully lit, so the step to Sung
                 // at the end of the word changes nothing.
                 targetGradientPos = -50 + (refreshedSimple ? 150 : 120) * percentage;
@@ -1969,7 +2011,7 @@ export function Animate(position: number): void {
               targetScale = ScaleSpline.at(0);
               targetYOffset = YOffsetSpline.at(0);
               targetGlow = GlowSpline.at(0);
-              if (simpleFamily()) {
+              if (inSimpleFamily) {
                 targetGradientPos = -50;
               } else {
                 targetGradientPos = -20;
@@ -2042,9 +2084,9 @@ export function Animate(position: number): void {
               currentYOffset
             );
             if (isLetterGroup) {
-              if (simpleFamily()) {
+              if (inSimpleFamily) {
                 if (wordState === "Active") {
-                  if ($simpleLyricsModeRenderingType.get() === "animate" && !refreshedSimple) {
+                  if (slmRenderType === "animate" && !refreshedSimple) {
                     const nextWord = words[wordIndex + 1];
                     if (nextWord && !nextWord.LetterGroup && ProcessedPosition < nextWord.StartTime) {
                       if (!nextWord.PreSLMAnimated) {
@@ -2059,9 +2101,9 @@ export function Animate(position: number): void {
               }
             }
             if (!isLetterGroup) {
-              if (simpleFamily()) {
+              if (inSimpleFamily) {
                 if (wordState === "Active" && !word.SLMAnimated) {
-                  if ($simpleLyricsModeRenderingType.get() === "calculate" || refreshedSimple) {
+                  if (slmRenderType === "calculate" || refreshedSimple) {
                     word.HTMLElement.style.setProperty(
                       "--SLM_GradientPosition",
                       `${targetGradientPos}%`
@@ -2084,7 +2126,7 @@ export function Animate(position: number): void {
                   }
                 }
                 if (wordState === "NotSung") {
-                  if ($simpleLyricsModeRenderingType.get() === "calculate" || refreshedSimple) {
+                  if (slmRenderType === "calculate" || refreshedSimple) {
                     word.HTMLElement.style.setProperty(
                       "--SLM_GradientPosition",
                       `${targetGradientPos}%`
@@ -2100,7 +2142,7 @@ export function Animate(position: number): void {
                   }
                 }
                 if (wordState === "Sung") {
-                  if ($simpleLyricsModeRenderingType.get() === "calculate" || refreshedSimple) {
+                  if (slmRenderType === "calculate" || refreshedSimple) {
                     word.HTMLElement.style.setProperty(
                       "--SLM_GradientPosition",
                       `${targetGradientPos}%`
@@ -2134,6 +2176,28 @@ export function Animate(position: number): void {
                   `${Math.min(currentGlow * (hasLongWordEffect ? 80 : 35), 100)}%`,
                   1
                 );
+              }
+              // All of a NotSung word's outputs are constants once its springs
+              // settle and no sweep light has reached it. Mark it so the fast
+              // path above can skip it entirely until one of those changes.
+              if (wordState === "NotSung") {
+                const springs = word.AnimatorStore!;
+                const resting =
+                  !replays &&
+                  springs.Scale.CanSleep?.() !== false &&
+                  springs.YOffset.CanSleep?.() !== false &&
+                  springs.Glow.CanSleep?.() !== false &&
+                  (!refreshedSimple ||
+                    (sweep != null && (sweep.Edges[wordIndex] ?? -Infinity) === -Infinity));
+                if (resting) {
+                  // Asleep is within a hair of the goal; pin exactly on it, the
+                  // same way a Sung line's springs are put on theirs at rest.
+                  for (const key in springs) {
+                    const spring = springs[key];
+                    if (spring?.GetGoal && spring?.SetGoal) spring.SetGoal(spring.GetGoal(), true);
+                  }
+                  word.RestGen = restGeneration;
+                }
               }
             }
           } else if (isDot && !isLetterGroup && refreshedSimple) {
@@ -2259,6 +2323,29 @@ export function Animate(position: number): void {
               const waveFlame = waveStrength
                 ? getWordFlame(word, ProcessedPosition)
                 : null;
+              // The word's active letter, for the Active state below. The same
+              // for every letter of the word, so found once rather than per letter.
+              let activeLetterIndex = -1;
+              let activeLetterPercentage = 0;
+              if (wordState === "Active" && word.Letters) {
+                for (let i = 0; i < word.Letters.length; i++) {
+                  if (
+                    getElementState(
+                      ProcessedPosition,
+                      word.Letters[i].StartTime,
+                      word.Letters[i].EndTime
+                    ) === "Active"
+                  ) {
+                    activeLetterIndex = i;
+                    activeLetterPercentage = getProgressPercentage(
+                      ProcessedPosition,
+                      word.Letters[i].StartTime,
+                      word.Letters[i].EndTime
+                    );
+                    break;
+                  }
+                }
+              }
               for (let k = 0; k < word.Letters.length; k++) {
                 const letter = word.Letters[k];
 
@@ -2273,29 +2360,6 @@ export function Animate(position: number): void {
                   targetYOffset: number,
                   targetGlow: number,
                   targetGradient: number;
-
-                // Find active letter info (needed only for Active state calculation)
-                let activeLetterIndex = -1;
-                let activeLetterPercentage = 0;
-                if (wordState === "Active" && word.Letters) {
-                  for (let i = 0; i < word.Letters.length; i++) {
-                    if (
-                      getElementState(
-                        ProcessedPosition,
-                        word.Letters[i].StartTime,
-                        word.Letters[i].EndTime
-                      ) === "Active"
-                    ) {
-                      activeLetterIndex = i;
-                      activeLetterPercentage = getProgressPercentage(
-                        ProcessedPosition,
-                        word.Letters[i].StartTime,
-                        word.Letters[i].EndTime
-                      );
-                      break;
-                    }
-                  }
-                }
 
                 // Determine initial targets based on word state
                 // wordState is Active - Default to resting, then apply proximity-based animation
@@ -2313,23 +2377,23 @@ export function Animate(position: number): void {
                 // Apply proximity-based animation if an active letter is found
                 // This is the actual held-word gate. At the chosen minimum the
                 // per-letter lift and glow begin; shorter words stay plain.
-                const isLongHeldWord = word.TotalTime >= $longWordThreshold.get();
+                const isLongHeldWord = word.TotalTime >= longWordMin;
                 if (activeLetterIndex !== -1 && isLongHeldWord) {
                   // Get the base animation values for the active letter
-                  const percentageCount = simpleFamily()
+                  const percentageCount = inSimpleFamily
                     ? getProgressPercentage(ProcessedPosition, word.StartTime, word.EndTime)
                     : activeLetterPercentage;
 
                   const config = SimpleLyricsMode_LetterEffectsStrengthConfig;
                   const baseScale =
                   LetterScaleSpline.at(percentageCount) *
-                    (simpleFamily() ? config.Longer.Scale : 1);
+                    (inSimpleFamily ? config.Longer.Scale : 1);
                   const baseYOffset =
                     LetterYOffsetSpline.at(percentageCount) *
-                    (simpleFamily() ? config.Longer.YOffset : 1);
+                    (inSimpleFamily ? config.Longer.YOffset : 1);
                   const baseGlow =
                     GlowSpline.at(percentageCount) *
-                    (simpleFamily() ? config.Longer.Glow : 1);
+                    (inSimpleFamily ? config.Longer.Glow : 1);
 
                   // Get the resting values
                   const restingScale = LetterScaleSpline.at(0);
@@ -2352,7 +2416,7 @@ export function Animate(position: number): void {
                 } // else - if no active letter, targets remain at resting state set above
 
                 // Only override values for NotSung letters or for letters in a non-Active word
-                if (letterState === "NotSung" && !simpleFamily()) {
+                if (letterState === "NotSung" && !inSimpleFamily) {
                   // NotSung letters always use resting values
                   targetScale = LetterScaleSpline.at(0);
                   targetYOffset = LetterYOffsetSpline.at(0);
@@ -2365,7 +2429,7 @@ export function Animate(position: number): void {
 
                 // --- Determine Gradient based on individual letter state ---
                 if (letterState === "NotSung") {
-                  if (simpleFamily()) {
+                  if (inSimpleFamily) {
                     targetGradient = -50;
                   } else {
                     targetGradient = -20;
@@ -2377,7 +2441,7 @@ export function Animate(position: number): void {
                   // Only the *actual* active letter gets the animated gradient
                   targetGradient =
                     k === activeLetterIndex ? -20 + 120 * easeSinOut(activeLetterPercentage) : -20;
-                  if (simpleFamily()) {
+                  if (inSimpleFamily) {
                     targetGradient =
                       k === activeLetterIndex
                         ? -50 + 120 * easeSinOut(activeLetterPercentage)
@@ -2400,7 +2464,7 @@ export function Animate(position: number): void {
                 }
 
                 // Apply the calculated gradient
-                if (simpleFamily()) {
+                if (inSimpleFamily) {
                   setStyleIfChanged(letter.HTMLElement, "--SLM_GradientPosition", `${targetGradient}%`);
                 } else {
                   setStyleIfChanged(letter.HTMLElement, "--gradient-position", `${targetGradient}%`);
@@ -2423,8 +2487,8 @@ export function Animate(position: number): void {
 
                 const totalDuration = letter.EndTime - letter.StartTime;
                 // Apply styles from springs and calculated gradient
-                if (simpleFamily()) {
-                  if ($simpleLyricsModeRenderingType.get() === "calculate" || refreshedSimple) {
+                if (inSimpleFamily) {
+                  if (slmRenderType === "calculate" || refreshedSimple) {
                     letter.HTMLElement.style.setProperty(
                       "--SLM_GradientPosition",
                       `${targetGradient}%`
@@ -2511,7 +2575,7 @@ export function Animate(position: number): void {
                 const currentYOffset = letter.AnimatorStore.YOffset.Step(deltaTime);
                 const currentGlow = letter.AnimatorStore.Glow.Step(deltaTime);
 
-                if (simpleFamily()) {
+                if (inSimpleFamily) {
                   setStyleIfChanged(letter.HTMLElement, "--SLM_GradientPosition", "-50%");
                 } else {
                   setStyleIfChanged(letter.HTMLElement, "--gradient-position", `-20%`);
@@ -2573,7 +2637,7 @@ export function Animate(position: number): void {
                 const currentYOffset = letter.AnimatorStore.YOffset.Step(deltaTime);
                 const currentGlow = letter.AnimatorStore.Glow.Step(deltaTime);
 
-                if (simpleFamily()) {
+                if (inSimpleFamily) {
                   setStyleIfChanged(letter.HTMLElement, "--SLM_GradientPosition", "100%");
                 } else {
                   setStyleIfChanged(letter.HTMLElement, "--gradient-position", `100%`);
@@ -2708,6 +2772,7 @@ export function Animate(position: number): void {
           if (!words) return true;
           let settled = true;
           const track = (springs: Record<string, any>) => {
+            restingSprings.push(springs);
             if (!settled) return;
             for (const key in springs) {
               if (springs[key].CanSleep && !springs[key].CanSleep()) {
@@ -2753,7 +2818,7 @@ export function Animate(position: number): void {
               const currentYOffset = word.AnimatorStore.YOffset.Step(deltaTime);
               const currentGlow = word.AnimatorStore.Glow.Step(deltaTime);
               track(word.AnimatorStore);
-              //if (!simpleFamily()) {
+              //if (!inSimpleFamily) {
               // Use translate3d to ensure GPU-accelerated transforms
               setStyleIfChanged(
                 word.HTMLElement,
@@ -2765,7 +2830,7 @@ export function Animate(position: number): void {
               setStyleIfChanged(word.HTMLElement, "scale", `${currentScale}`, 0.001);
               //}
               if (!word.LetterGroup) {
-                if (simpleFamily()) {
+                if (inSimpleFamily) {
                   setStyleIfChanged(word.HTMLElement, "--SLM_GradientPosition", "100%");
                 } else {
                   setStyleIfChanged(word.HTMLElement, "--gradient-position", "100%");
@@ -2980,7 +3045,7 @@ export function Animate(position: number): void {
                 const currentGlow = letter.AnimatorStore.Glow.Step(deltaTime);
                 track(letter.AnimatorStore);
 
-                if (simpleFamily()) {
+                if (inSimpleFamily) {
                   setStyleIfChanged(letter.HTMLElement, "--SLM_GradientPosition", "100%");
                 } else {
                   setStyleIfChanged(letter.HTMLElement, "--gradient-position", `100%`);
@@ -3016,9 +3081,27 @@ export function Animate(position: number): void {
           // already ended, or ends on the same frame: with overlapping lines
           // that one can end first, and this line would otherwise freeze at
           // its last active offset.
-          if (checkNextLine()) {
-            line.Settling = false;
-            dropLineSweep(line.HTMLElement);
+          // A line already at rest has nothing left to move: its springs sit on
+          // their goals and their values are written. It runs again when its
+          // state changes (RestGen is cleared) or the curves/tuning change.
+          if (line.RestGen !== restGeneration) {
+            restingSprings.length = 0;
+            if (checkNextLine()) {
+              line.Settling = false;
+              dropLineSweep(line.HTMLElement);
+              // Asleep is within a hair of the goal. Put every spring exactly on
+              // it and write that once, which is where it would have crept to.
+              for (const springs of restingSprings) {
+                for (const key in springs) {
+                  const spring = springs[key];
+                  if (spring instanceof Spring) spring.SetGoal(spring.GetGoal(), true);
+                }
+              }
+              restingSprings.length = 0;
+              checkNextLine();
+              line.RestGen = restGeneration;
+            }
+            restingSprings.length = 0;
           }
           setClass(line.HTMLElement, "Settling", line.Settling === true);
         }
@@ -3048,7 +3131,7 @@ export function Animate(position: number): void {
 
       if (lineState === "Active") {
         if (Blurring_LastLine !== index) {
-          applyBlur(arr, index, BlurMultiplier * (isBloomRenderer() ? 1 : $animatorValues.get().blurStrength));
+          applyBlur(arr, index, BlurMultiplier * (refreshedSimple ? 1 : $animatorValues.get().blurStrength));
           //applyScale(arr, index);
           Blurring_LastLine = index;
         }
@@ -3187,7 +3270,7 @@ export function Animate(position: number): void {
           const currentGlow = line.AnimatorStore.Glow.Step(deltaTime);
 
           // Apply styles using spring value for glow, keep direct calculation for gradient
-          if (!simpleFamily()) {
+          if (!inSimpleFamily) {
             setStyleIfChanged(line.HTMLElement, "--gradient-position", `${targetGradientPos}%`);
             setStyleIfChanged(
               line.HTMLElement,

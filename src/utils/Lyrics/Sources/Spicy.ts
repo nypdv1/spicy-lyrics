@@ -1,15 +1,30 @@
 import Platform from "../../../components/Global/Platform.ts";
+import { SpotifyPlayer } from "../../../components/Global/SpotifyPlayer.ts";
 import { Query } from "../../API/Query.ts";
 import { SLObjPack } from "../../objpack.ts";
 import { resolveLyricsSourceLabel } from "../LyricsSourcePreferences.ts";
 import { tryGetSongWriters } from "./Shared.ts";
 import type { ExternalLyricsResult } from "./Types.ts";
+import Logger from "../../Logger.ts";
+import {
+  IsClientCheckEnabled,
+  NoteClientCheckCleared,
+  NoteClientCheckDenied,
+  WaitForClientCheck,
+} from "../../ClientCheck/index.ts";
 
 const spicyLyricsPacker = new SLObjPack();
+const spicyLogger = new Logger("Spicy Provider");
 
 export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyricsResult | null> {
   try {
     const queryLyrics = async (token: string) => {
+      // The check gates the community tier: without a valid pass the backend
+      // withholds "spl" lyrics and answers with the downgraded copy instead.
+      // Waiting here (up to silentWaitMs) lets a user's first fetch after the
+      // gate turned on still arrive validated. A track no longer playing counts
+      // as stale so the check card never stays up for a background pass.
+      const checkHeaders = await WaitForClientCheck(() => SpotifyPlayer.GetId() !== trackId);
       const queries = await Query(
         [
           {
@@ -22,12 +37,22 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
         ],
         {
           "SpicyLyrics-WebAuth": `Bearer ${token}`,
+          ...checkHeaders,
         },
         // This user-initiated fetch is the breaker's health probe while the API
         // is paused. Query still limits it to one probe at a time.
         { probe: true }
       );
-      return queries.get("0");
+      const result = queries.get("0");
+      if (result) {
+        const uri = `spotify:track:${trackId}`;
+        if (IsClientCheckEnabled() && result.clientValidationState === 0) {
+          NoteClientCheckDenied(uri, checkHeaders);
+        } else {
+          NoteClientCheckCleared(uri);
+        }
+      }
+      return result;
     };
 
     const token = await Platform.GetSpotifyAccessToken();
@@ -44,6 +69,7 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
     if (lyricsQuery?.httpStatus === 503) return { lyrics: null, status: 503 };
 
     if (!lyricsQuery || lyricsQuery.httpStatus !== 200) {
+      spicyLogger.debug("raw query failed", { trackId, httpStatus: lyricsQuery?.httpStatus });
       return null;
     }
 
@@ -51,8 +77,10 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
       ? spicyLyricsPacker.unpack(lyricsQuery.data)
       : lyricsQuery.data;
     if (!lyrics) {
+      spicyLogger.debug("raw query empty", { trackId });
       return null;
     }
+    spicyLogger.debug("raw payload", { trackId, source: (lyrics as any).source, type: (lyrics as any).Type });
 
     return {
       lyrics: {
@@ -65,6 +93,7 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
         ),
       },
       status: 200,
+      clientValidationState: lyricsQuery.clientValidationState,
     };
   } catch (error) {
     console.error("Failed to fetch lyrics from Spicy Lyrics provider:", error);
@@ -79,7 +108,10 @@ export async function fetchSpicyLyrics(
   if (!raw) return null;
   if (raw.status === 503) return raw;
   // Community-only: source must be "spl"
-  if (raw.lyrics?.source !== "spl") return null;
+  if (raw.lyrics?.source !== "spl") {
+    spicyLogger.debug("discarded non-community payload", { source: raw.lyrics?.source });
+    return null;
+  }
   return raw;
 }
 

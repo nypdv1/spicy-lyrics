@@ -70,23 +70,27 @@ function playKawarp(kawarp: Kawarp) {
   loop.animationId = null;
 }
 
+const runningUnsubscribes = new Map<Kawarp, () => void>();
+
 function startKawarp(kawarp: Kawarp, canvas: HTMLElement, key: HTMLElement | string) {
+  if (suspendedKawarpKeys.has(key)) {
+    kawarp.stop();
+    return;
+  }
   if (runningKawarps.has(kawarp)) return;
   playKawarp(kawarp);
   runningKawarps.add(kawarp);
-  // Loaded while its key was suspended: stay stopped until SetKawarpSuspended lifts it.
-  for (const key of suspendedKawarpKeys) {
-    if (KawarpMap.get(key) === kawarp) kawarp.stop();
-  }
   const targetWindow = canvas.ownerDocument.defaultView ?? window;
   const unsubscribe = onAnimationFrame(() => {
     if (KawarpMap.get(key) !== kawarp || !canvas.isConnected) {
       unsubscribe();
+      runningUnsubscribes.delete(kawarp);
       runningKawarps.delete(kawarp);
       return;
     }
     if ((canvas.ownerDocument.defaultView ?? window) !== targetWindow) {
       unsubscribe();
+      runningUnsubscribes.delete(kawarp);
       runningKawarps.delete(kawarp);
       startKawarp(kawarp, canvas, key);
       return;
@@ -104,6 +108,7 @@ function startKawarp(kawarp: Kawarp, canvas: HTMLElement, key: HTMLElement | str
     if (kawarp.warpIntensity !== motionClock.warpIntensity) kawarp.warpIntensity = motionClock.warpIntensity;
     kawarp.renderFrame(motionClock.time);
   }, targetWindow);
+  runningUnsubscribes.set(kawarp, unsubscribe);
 }
 
 // Keys whose instance is fully covered by something else (the canvas backdrop, or
@@ -111,15 +116,27 @@ function startKawarp(kawarp: Kawarp, canvas: HTMLElement, key: HTMLElement | str
 // video-frame callbacks Kawarp runs on its own for a video source.
 const suspendedKawarpKeys = new Set<HTMLElement | string>();
 
+export function IsKawarpSuspended(key: HTMLElement | string): boolean {
+  return suspendedKawarpKeys.has(key);
+}
+
 export function SetKawarpSuspended(key: HTMLElement | string, suspended: boolean) {
   if (suspended) suspendedKawarpKeys.add(key);
   else suspendedKawarpKeys.delete(key);
   const kawarp = KawarpMap.get(key);
-  // Speed changes skip a suspended instance; it catches up here.
-  if (kawarp && !suspended) applyAnimationSpeed(kawarp);
-  if (!kawarp || !runningKawarps.has(kawarp)) return;
-  if (suspended) kawarp.stop();
-  else playKawarp(kawarp);
+  if (!kawarp) return;
+  if (suspended) {
+    runningUnsubscribes.get(kawarp)?.();
+    runningUnsubscribes.delete(kawarp);
+    runningKawarps.delete(kawarp);
+    kawarp.stop();
+    return;
+  }
+  applyAnimationSpeed(kawarp);
+  const canvas = kawarpCanvases.get(kawarp);
+  if (canvas?.isConnected) {
+    startKawarp(kawarp, canvas, key);
+  }
 }
 
 // ─── Music-driven clock ──────────────────────────────────────────────────────
@@ -452,13 +469,27 @@ const COVER_PREVIEW_AFTER_MS = 250;
  * loses to the lyrics request: the background stayed blank until the lyrics
  * had finished downloading. Resolves null if the fetch fails.
  */
+const inflightCoverBlobs = new Map<string, Promise<Blob | null>>();
+let lastCoverBlob: { url: string; blob: Blob } | null = null;
+
 async function fetchCoverBlob(url: string): Promise<Blob | null> {
-  try {
-    const res = await fetch(url, { priority: "high" } as RequestInit);
-    return res.ok ? await res.blob() : null;
-  } catch {
-    return null;
-  }
+  if (lastCoverBlob?.url === url) return lastCoverBlob.blob;
+  const inflight = inflightCoverBlobs.get(url);
+  if (inflight) return inflight;
+  const request = (async () => {
+    try {
+      const res = await fetch(url, { priority: "high" } as RequestInit);
+      const blob = res.ok ? await res.blob() : null;
+      if (blob) lastCoverBlob = { url, blob };
+      return blob;
+    } catch {
+      return null;
+    } finally {
+      inflightCoverBlobs.delete(url);
+    }
+  })();
+  inflightCoverBlobs.set(url, request);
+  return request;
 }
 
 /**
@@ -958,13 +989,17 @@ Global.Event.listen("playback:progress", async () => {
   }
 
   latestPlaybackTrackUri = songUri;
+  const reactive = isExperimentEnabled("musicReactiveBackground");
+  if (reactive && motionTrack?.uri === songUri && motionTrack.model !== null) {
+    return;
+  }
   const audioAnalysisData = await getAudioAnalysisForTrack(songUri);
 
   // Prevent stale async results from old tracks applying after rapid song switches.
   if (SpotifyPlayer.GetUri() !== songUri || latestPlaybackTrackUri !== songUri) return;
 
   // The music-driven clock reads the analysis itself, every frame.
-  if (isExperimentEnabled("musicReactiveBackground")) {
+  if (reactive) {
     setMotionTrack(songUri, audioAnalysisData);
     return;
   }
@@ -973,6 +1008,5 @@ Global.Event.listen("playback:progress", async () => {
     return;
   }
 
-  pruneAudioAnalysisCache(songUri);
   setAnimationSpeed(animSpeedController.getSpeedMultiplier(SpotifyPlayer.GetPosition() / 1000, audioAnalysisData));
 });

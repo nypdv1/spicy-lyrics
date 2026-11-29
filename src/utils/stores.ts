@@ -330,6 +330,8 @@ export const $communityLyricsUseDisplayName = persistAtom<boolean>("communityLyr
 export const $viewControlsPosition = persistAtom<string>("viewControlsPosition", "Top");
 export const $ttmlMakerMode = persistAtom<boolean>("ttmlMakerMode", true);
 export const $developerMode = persistAtom<boolean>("developerMode", false);
+// Live frame timing and lyrics state in the corner of the window (DebugOverlay.ts).
+export const $debugOverlay = persistAtom<boolean>("debugOverlay", false);
 export const $rememberSettingsMenuLocation = persistAtom<boolean>(
   "rememberSettingsMenuLocation",
   false
@@ -418,6 +420,8 @@ export const $popupCoverArtwork = persistAtom<PopupCoverArtwork>("popupCoverArtw
 export const $popupCoverWhenNoLyrics = persistAtom<boolean>("popupCoverWhenNoLyrics", true);
 // The popup shows the album cover in the lyrics' place (with the Popup Player Dock).
 export const $popupShowsCover = persistAtom<boolean>("popupShowsCover", false);
+// In the popup mini player, show darkened/blurred Canvas or motion artwork behind lyrics instead of Kawarp.
+export const $popupLyricsArtworkBg = persistAtom<boolean>("popupLyricsArtworkBg", false);
 // Spotify Canvas videos may play on the Canvas Stage; off leaves the stage to motion artwork only.
 export const $canvasOnStage = persistAtom<boolean>("canvasOnStage", true);
 // Motion artwork may fill the Canvas Stage (while Canvas Stage is on); off keeps it on the NowBar cover.
@@ -435,6 +439,7 @@ export const $allowHidingSettings = persistAtom<boolean>("allowHidingSettings", 
 export const $hideHidingIcon = persistAtom<boolean>("hideHidingIcon", false);
 // The upstream 6.5 settings panel can be enabled without removing this fork's classic layout.
 export const $useUpstreamSettingsLayout = persistAtom<boolean>("useUpstreamSettingsLayout", false);
+export const $lyricsDbView = persistAtom<"list" | "flow">("lyricsDbView", "flow");
 const initialHiddenSettingIds = Array.isArray(_settings.hiddenSettingIds)
   ? _settings.hiddenSettingIds.filter((id): id is string => typeof id === "string" && SETTING_IDS.has(id))
   : [];

@@ -1,16 +1,18 @@
 import React, { useState } from "react";
+import { useStore } from "@nanostores/react";
 import { toast } from "sonner";
 import { useLyricsDB } from "./hooks/useLyricsDB";
 import { useTracks } from "./hooks/useTracks";
 import { useCurrentUri } from "./hooks/useCurrentUri";
 import { SearchBar } from "./components/SearchBar";
 import { TrackRow } from "./components/TrackRow";
+import { CoverFlow } from "./components/CoverFlow";
 import { IconButton } from "./components/IconButton";
-import { ArrowLeftIcon, ResetIcon } from "./components/Icons";
+import { ArrowLeftIcon, FlowIcon, ListIcon, ResetIcon } from "./components/Icons";
 import { SpotifyPlayer } from "../../Global/SpotifyPlayer";
 import fetchLyrics, { getSongKey, SessionTTMLStore } from "../../../utils/Lyrics/fetchLyrics";
 import { ApplyLyricsIfCurrent } from "../../../utils/Lyrics/Global/Applyer";
-import { $currentLyricsData } from "../../../utils/stores";
+import { $currentLyricsData, $lyricsDbView } from "../../../utils/stores";
 import { $lastFetchedUri } from "../../../utils/uiState";
 import Logger from "../../../utils/Logger.ts";
 
@@ -26,6 +28,7 @@ type LyricsDBPanelProps = {
 
 export default function LyricsDBPanel({ onBack }: LyricsDBPanelProps) {
   const [query, setQuery] = useState("");
+  const view = useStore($lyricsDbView);
   const { uris, loading: dbLoading, remove, getRaw } = useLyricsDB();
   const { tracksByUri, loading: tracksLoading } = useTracks(uris);
   const currentUri = useCurrentUri();
@@ -122,6 +125,11 @@ export default function LyricsDBPanel({ onBack }: LyricsDBPanelProps) {
           onClick={handleResetTTML}
           title="Clear loaded TTML for the currently playing song"
         />
+        <IconButton
+          icon={view === "flow" ? <ListIcon size={14} /> : <FlowIcon size={14} />}
+          onClick={() => $lyricsDbView.set(view === "flow" ? "list" : "flow")}
+          title={view === "flow" ? "List view" : "Cover flow view"}
+        />
       </div>
 
       <div className="sl-ldb-list">
@@ -145,6 +153,14 @@ export default function LyricsDBPanel({ onBack }: LyricsDBPanelProps) {
             </svg>
             <p>{query.trim() ? "No matching entries" : "No lyrics saved yet"}</p>
           </div>
+        ) : view === "flow" ? (
+          <CoverFlow
+            items={filtered.map((uri) => ({ uri, track: tracksByUri.get(uri) ?? null }))}
+            currentUri={currentUri}
+            onPlay={handlePlay}
+            onDownload={handleDownload}
+            onDelete={handleDelete}
+          />
         ) : (
           filtered.map((uri) => (
             <TrackRow

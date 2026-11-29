@@ -87,6 +87,10 @@ export interface SyllableLead {
   // unlit from then until its own StartTime.
   RestartRanges?: Array<{ StartTime: number; EndTime: number; CueTime?: number }>;
   RestartRangeStart?: number;
+  // Set to the animator's rest generation once a NotSung word's springs have
+  // come to rest and its values are all constant; the word is skipped until
+  // the generation, its state, or the light reaching it changes.
+  RestGen?: number;
 }
 
 export interface LyricsSyllable {
@@ -110,6 +114,9 @@ export interface LyricsSyllable {
   // When the lead line's own singing ends; EndTime may run on to the next line.
   LeadEndTime?: number;
   Settling?: boolean;
+  // Set to the animator's rest generation once a Sung line's springs have come to
+  // rest and its final values are written; the line is skipped until it changes.
+  RestGen?: number;
 }
 
 export interface LyricsLine {

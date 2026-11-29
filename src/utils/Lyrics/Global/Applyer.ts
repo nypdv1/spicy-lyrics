@@ -32,6 +32,7 @@ import { UpdateLineLyricsRomanization } from "../Applyer/Synced/Line.ts";
 import { UpdateSyllableLyricsRomanization } from "../Applyer/Synced/Syllable.ts";
 import { RomanizeUnderLine } from "../Applyer/Utils/RomanizedRow.ts";
 import { needsDefaultLyricsFont } from "../LyricsFontFallback.ts";
+import { ClientCheckYield } from "../../ClientCheck/index.ts";
 
 /**
  * Union type for all lyrics data types
@@ -204,6 +205,7 @@ export async function ApplyLyricsIfCurrent(
  */
 export default async function ApplyLyrics(lyricsContent: [object | string, number] | null): Promise<void> {
   if (!PageContainer || !lyricsContent) return;
+  ClientCheckYield();
   const generation = ++applyGeneration;
   const page = PageContainer;
   const uri = SpotifyPlayer.GetUri();

@@ -204,9 +204,11 @@ async function check(albumId: string) {
     await new Promise((resolve) => setTimeout(resolve, getRemoteConfig().animatedArtwork.checkDelayMs));
     if (PlayingAlbumId() !== albumId) return;
     const upc = await GetAlbumUpc(albumId);
+    if (PlayingAlbumId() !== albumId) return;
     if (!upcCache.has(albumId)) return unknown();
     if (!upc || IsMissed(upc) || availableUpcs.has(upc)) return;
     const signed = await GetArtworkUrl(upc, true);
+    if (PlayingAlbumId() !== albumId) return;
     if (!signed) return unknown();
     const result = await probe(signed.url);
     if (result === true) {

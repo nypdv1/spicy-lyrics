@@ -27,21 +27,23 @@
   cursor: pointer;
   color: var(--color-text-primary);
   background: var(--material-regular-bg);
-  -webkit-backdrop-filter: var(--material-regular-blur);
-  backdrop-filter: var(--material-regular-blur);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 10px 24px -8px rgba(8, 10, 18, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.36),
     inset 0 0 0 1px rgba(255, 255, 255, 0.16),
     inset 0 -1px 0 rgba(255, 255, 255, 0.18);
   opacity: 0;
+  visibility: hidden;
   scale: 0.92;
   pointer-events: none;
   transition:
     opacity 0.2s,
     scale 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
     background-color 0.2s,
-    box-shadow 0.2s;
+    box-shadow 0.2s,
+    visibility 0s linear 0.2s;
 }
 
 /* Without anchor positioning there is no box to pin it to. */
@@ -91,8 +93,17 @@
 
 #SpicyLyricsPage .ScrollToActive.Visible {
   opacity: 1;
+  visibility: visible;
   scale: 1;
   pointer-events: auto;
+  -webkit-backdrop-filter: var(--material-regular-blur);
+  backdrop-filter: var(--material-regular-blur);
+  transition:
+    opacity 0.2s,
+    scale 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s,
+    box-shadow 0.2s,
+    visibility 0s linear 0s;
 }
 
 #SpicyLyricsPage .ScrollToActive.Visible:hover {

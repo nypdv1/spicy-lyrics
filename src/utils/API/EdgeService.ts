@@ -3,6 +3,7 @@ import { getUpstreamVersion } from "./UpstreamVersion.ts";
 
 const EDGE_SERVICE_URL = "https://api.spicylyrics.org/bp/svc";
 const EDGE_INIT_URL = "https://api.spicylyrics.org/bp/init";
+const EDGE_INTAKE_URL = "https://api.spicylyrics.org/bp/processors/intake";
 
 export type EdgeLookupName = "config" | "experimentsState" | "version";
 
@@ -31,6 +32,17 @@ async function versionHeader(): Promise<Record<string, string>> {
   return {
     "SpicyLyrics-Version": await getUpstreamVersion(),
   };
+}
+
+/** The client check's token goes here and comes back as a signed pass. */
+export async function EdgeIntake(body: { t: string; s: string }, { timeoutMs }: EdgeLookupOptions): Promise<Response> {
+  return fetch(EDGE_INTAKE_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+    headers: { ...(await versionHeader()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 /** Build the URL for a lookup. */

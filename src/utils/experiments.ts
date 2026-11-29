@@ -260,6 +260,22 @@ export const EXPERIMENTS = [
     pageClass: "Exp_GroupedViewControls",
   },
   {
+    id: "footerRejoinsLyrics",
+    category: "lyrics",
+    label: "Credits Rejoin the Lyrics",
+    description:
+      "When you reach the end of the lyrics, the pinned credits leave their fixed spot at the bottom and scroll in below the last line, as part of the list again. Scroll back up and they pin once more. Disable to keep them pinned at the bottom at all times.",
+    default: true,
+  },
+  {
+    id: "nextLineTakesOver",
+    category: "lyrics",
+    label: "Next Line Takes Over",
+    description:
+      "The line that just started becomes the active one right away, even while the line above or its background vocals are still singing. Disable to let a still-singing line keep the active spot until it finishes.",
+    default: true,
+  },
+  {
     id: "vocalWordSync",
     category: "lyrics",
     label: "Vocal Word Sync",

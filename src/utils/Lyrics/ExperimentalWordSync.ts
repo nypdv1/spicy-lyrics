@@ -823,8 +823,12 @@ function getBestAudioBoundary(
     }
   };
 
+  // considerBoundary drops anything outside the window before it looks at the
+  // pause strength, and finding that strength scans every segment, so ends
+  // outside the window skip it. The boundary picked is the same.
   analysis.segments.forEach((segment: AudioSegment) => {
     const segmentEnd = segment.start + segment.duration;
+    if (segmentEnd < minBoundary || segmentEnd > maxBoundary) return;
     const pauseStrength = getSegmentBoundaryPauseStrength(analysis, segmentEnd);
     const penalty = preferPauseBoundaries
       ? pauseStrength >= 0.2
@@ -839,6 +843,7 @@ function getBestAudioBoundary(
 
   analysis.beats.forEach((beat: Beat) => {
     const beatEnd = beat.start + beat.duration;
+    if (beatEnd < minBoundary || beatEnd > maxBoundary) return;
     const pauseStrength = getSegmentBoundaryPauseStrength(analysis, beatEnd);
     const penalty = preferPauseBoundaries
       ? 0.3

@@ -19,6 +19,7 @@ export type QueryObjectResult = {
   data: any;
   httpStatus: number;
   format: "text" | "json";
+  clientValidationState?: number;
 };
 
 export type QueryObject = {

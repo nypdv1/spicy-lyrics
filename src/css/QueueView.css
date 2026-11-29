@@ -862,7 +862,14 @@
 
 #SpicyLyricsPage .ContentBox > .ViewSwitch[data-controls="Hidden"] {
   opacity: 0;
-  transition-duration: 0.65s, 0.14s;
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition:
+    opacity 0.65s var(--ease-out),
+    scale 0.14s var(--ease-out),
+    visibility 0s linear 0.65s;
 }
 
 /* Keyboard focus only: a click leaves focus on the button, and the switch would never sleep again.

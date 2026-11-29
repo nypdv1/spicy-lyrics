@@ -336,7 +336,13 @@ function MountOnPage(page: HTMLElement) {
   });
   themeObserver.observe(page, { attributes: true, attributeFilter: ["class"] });
   let videoPlayerPresent = hasLiveMusicVideo(page);
-  const videoObserver = new MutationObserver(() => {
+  const videoObserver = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const target = record.target as Element | null;
+      if (target?.closest?.(".LyricsContainer, .NowBar") && target.id !== "spicy-themes-mv") return false;
+      return true;
+    });
+    if (!relevant) return;
     const nextVideoPlayerPresent = hasLiveMusicVideo(page);
     if (nextVideoPlayerPresent === videoPlayerPresent) return;
     videoPlayerPresent = nextVideoPlayerPresent;
@@ -358,7 +364,7 @@ function MountOnPage(page: HTMLElement) {
     resizeObserver,
     themeObserver,
     videoObserver,
-    stopFrames: onAnimationFrame(drawAmbientFrame, targetDocument.defaultView ?? window),
+    stopFrames: () => {},
     stopVisibility: () => targetDocument.removeEventListener("visibilitychange", syncPlayback),
   };
 }
@@ -668,6 +674,8 @@ function activate() {
   if (!mount || active) return;
   active = true;
   ambientPrimed = false;
+  mount.stopFrames();
+  mount.stopFrames = onAnimationFrame(drawAmbientFrame, mount.page.ownerDocument.defaultView ?? window);
   toggleDockLayout(mount, true);
   // The cover background is hidden under the backdrop once the fade ends; stop rendering it.
   clearSuspendTimer();
@@ -682,6 +690,8 @@ function deactivate(immediate = false) {
   if (!mount || !active) return;
   finishSideSwap();
   active = false;
+  mount.stopFrames();
+  mount.stopFrames = () => {};
   clearSuspendTimer();
   SetKawarpSuspended(PAGE_BACKGROUND_KEY, false);
   toggleDockLayout(mount, false);
@@ -742,8 +752,10 @@ async function Refresh(isRetry = false) {
   if (placement.pending) {
     armHold();
     // The Canvas loads meanwhile, so either answer shows without a further wait.
-    const info = GetPlayingCanvasInfo();
-    if (info) void LoadCanvasMedia(info);
+    if ($canvasOnStage.get()) {
+      const info = GetPlayingCanvasInfo();
+      if (info) void LoadCanvasMedia(info);
+    }
     return;
   }
   clearHoldTimer();
@@ -830,6 +842,7 @@ async function Refresh(isRetry = false) {
 // blur costs a few thousand pixels instead of a full-screen filter. CSS scales it up.
 function drawAmbientFrame(timestamp: number) {
   if (!mount || !active) return;
+  if (mount.page.classList.contains(TRANSPARENT_STAGE_CLASS) || mount.page.ownerDocument.hidden) return;
   if (timestamp - lastAmbientDraw < AMBIENT_INTERVAL_MS) return;
   const video = mount.layers[mount.current].video;
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.currentTime === lastAmbientTime) return;

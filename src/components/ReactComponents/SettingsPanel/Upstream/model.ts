@@ -21,7 +21,7 @@ export interface SettingDef {
    * Returns a note shown under the row without disabling it, for when another
    * setting keeps this one from taking effect, or false. May use hooks, like `useDisabled`.
    */
-  useNote?: () => string | false;
+  useNote?: () => React.ReactNode;
   Control?: React.FC<{ disabled: boolean; label: string }>;
   /** A small control at the right of the label, for stacked rows (e.g. what the slider below edits). */
   Aside?: React.FC<{ disabled: boolean }>;
@@ -43,6 +43,7 @@ export type SectionId =
   | "appearance"
   | "experiments"
   | "advanced"
+  | "presets"
   | "reviewer"
   | "bug"
   | "about";

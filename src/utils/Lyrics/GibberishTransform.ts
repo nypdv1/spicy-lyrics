@@ -191,7 +191,29 @@ function mangleWord(word: string): string {
  * Process a single sub-word (no hyphens): try dictionary first, fall back to phonetic mangling.
  * This prevents dictionary outputs from being double-mangled by phonetic rules.
  */
+// Results per input word. The transform depends on nothing but the word (the
+// dictionary and phonetic rules are fixed), and lyrics repeat words a lot, so a
+// word is run through the ~2,100 dictionary patterns once.
+const _subWordCache = new Map<string, { text: string; source: "dict" | "phonetic"; missed?: string }>();
+
 function processSubWord(word: string): { text: string; source: "dict" | "phonetic" } {
+  // Developer Mode logs every match, so it always does the work.
+  if (Defaults.DeveloperMode) return computeSubWord(word);
+  const cached = _subWordCache.get(word);
+  if (cached) {
+    // A word missing from the dictionary is reported for every song it's in.
+    if (cached.missed) _missedWords.add(cached.missed);
+    return { text: cached.text, source: cached.source };
+  }
+  const result = computeSubWord(word);
+  // Bounded by vocabulary, but a very long session shouldn't grow it forever.
+  if (_subWordCache.size >= 20000) _subWordCache.clear();
+  const cleaned = result.source === "phonetic" ? cleanWord(word) : "";
+  _subWordCache.set(word, { ...result, missed: cleaned.length > 0 ? cleaned.toLowerCase() : undefined });
+  return result;
+}
+
+function computeSubWord(word: string): { text: string; source: "dict" | "phonetic" } {
   const debug = Defaults.DeveloperMode;
   let result = word;
   let matched = false;

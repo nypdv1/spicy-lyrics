@@ -198,7 +198,7 @@
   margin-top: 25cqh;
 }
 
-body:has(.Root:not(.global-nav)) #SpicyLyricsPage .LyricsContainer .LyricsContent .SpicyLyricsScrollContainer {
+.Root:not(.global-nav) #SpicyLyricsPage .LyricsContainer .LyricsContent .SpicyLyricsScrollContainer {
   margin-top: 0cqh;
   padding-top: 25cqh;
 }
@@ -268,6 +268,11 @@ body:has(.Root:not(.global-nav)) #SpicyLyricsPage .LyricsContainer .LyricsConten
 
 #SpicyLyricsPage:is(.PinnedFooterMode_NoWriters, .PinnedFooterMode_Full):not(.SpaceGravityMode):not(.CardMode) .LyricsContainer .LyricsContent .simplebar-track.simplebar-vertical {
   bottom: var(--SL-PinnedFooterTrackBottom, 0px);
+}
+
+/* While the footer is folded back into the scroll flow the empty layer hides. */
+#SpicyLyricsPage:is(.PinnedFooterMode_NoWriters, .PinnedFooterMode_Full):not(.SpaceGravityMode):not(.CardMode) .LyricsContainer .LyricsPinnedFooter:empty {
+  display: none;
 }
 
 #SpicyLyricsPage .ContentBox .NowBar.Active:is(.RightSide) + .LyricsContainer .LyricsPinnedFooter {
@@ -477,7 +482,7 @@ body:has(.Root:not(.global-nav)) #SpicyLyricsPage .LyricsContainer .LyricsConten
   padding-top: 40cqh;
 }
 
-body:has(.Root:not(.global-nav)) #SpicyLyricsPage.Fullscreen.MinimalLyricsMode
+.Root:not(.global-nav) #SpicyLyricsPage.Fullscreen.MinimalLyricsMode
   .LyricsContainer
   .LyricsContent
   .SpicyLyricsScrollContainer {

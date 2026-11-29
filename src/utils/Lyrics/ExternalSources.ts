@@ -12,6 +12,9 @@ import { fetchUnisonLyrics } from "./Sources/Unison.ts";
 import { LocalFileQueries } from "./Sources/LocalFileQuery.ts";
 import { SpotifyFetch } from "../../components/Global/SpotifyFetch.ts";
 import type { TrackLyricsInfo } from "./Sources/Types.ts";
+import Logger from "../Logger.ts";
+
+const sourcesLogger = new Logger("Lyrics Sources");
 
 export { refreshMusixmatchToken } from "./Sources/Musixmatch.ts";
 
@@ -122,6 +125,12 @@ export async function fetchLyricsFromProviders(
   const isLocalFile = uri.startsWith("spotify:local:");
   const result = await requestProviders(trackInfo, order, isLocalFile, options);
   if (isLocalFile) return result;
+  sourcesLogger.debug("first pass done", {
+    trackId: trackInfo.id,
+    provider: result?.lyrics?.fetchProvider,
+    type: result?.lyrics?.Type,
+    status: result?.status,
+  });
 
   // A re-delivered song gets a new track id, and the id-keyed sources then find
   // nothing even when another release of the same recording has it. An ISRC
@@ -137,6 +146,11 @@ export async function fetchLyricsFromProviders(
     return result;
   }
   const alternate = await requestAlternateRelease(trackInfo, idKeyedOrder, options);
+  sourcesLogger.debug("alternate pass done", {
+    provider: alternate?.lyrics?.fetchProvider,
+    type: alternate?.lyrics?.Type,
+    via: alternate?.lyrics?.resolvedViaAlternateRelease,
+  });
   if (!alternate?.lyrics || !result?.lyrics) return alternate?.lyrics ? alternate : result;
   // Both passes have lyrics: the better tier wins, ties go to the provider
   // earlier in the configured order — the same rule as within one pass.
@@ -148,6 +162,7 @@ export async function fetchLyricsFromProviders(
     (alternateScore === resultScore &&
       typeof alternateProvider === "string" &&
       order.indexOf(alternateProvider) < order.indexOf(winningProvider));
+  sourcesLogger.debug("merge", { alternateScore, resultScore, preferAlternate, alternateProvider, winningProvider });
   return preferAlternate ? alternate : result;
 }
 
@@ -336,13 +351,25 @@ async function requestAlternateRelease(
 ): Promise<ExternalLyricsResult | null> {
   try {
     const isrc = await GetTrackIsrc(trackInfo.id);
-    if (!isrc) return null;
+    if (!isrc) {
+      sourcesLogger.debug("alternate pass: no ISRC", { trackId: trackInfo.id });
+      return null;
+    }
 
     const candidateIds = (await searchSameIsrcTracks(isrc, trackInfo.id)).slice(0, ISRC_ALTERNATE_LIMIT);
+    sourcesLogger.debug("alternate pass: candidates", { trackId: trackInfo.id, isrc, candidateIds });
     for (const candidateId of candidateIds) {
       const alternate = await alternateTrackInfo(candidateId, isrc, trackInfo);
-      if (!alternate) continue;
+      if (!alternate) {
+        sourcesLogger.debug("alternate pass: candidate rejected", { candidateId });
+        continue;
+      }
       const result = await requestProviders(alternate, order, false, options);
+      sourcesLogger.debug("alternate pass: candidate result", {
+        candidateId,
+        provider: result?.lyrics?.fetchProvider,
+        type: result?.lyrics?.Type,
+      });
       if (result?.lyrics) {
         return {
           ...result,
@@ -351,7 +378,8 @@ async function requestAlternateRelease(
       }
     }
     return null;
-  } catch {
+  } catch (error) {
+    sourcesLogger.warn("alternate pass failed", error);
     return null;
   }
 }
@@ -436,6 +464,13 @@ async function requestProviders(
     }
 
     const result = await (providerRequests.get(provider) ?? Promise.resolve(null));
+    sourcesLogger.debug("provider answered", {
+      provider,
+      trackId: trackInfo.id,
+      hasLyrics: !!result?.lyrics,
+      type: result?.lyrics?.Type,
+      status: result?.status,
+    });
 
     if (result?.status === 503) queuedResult = result;
     if (!result?.lyrics) {
@@ -455,10 +490,21 @@ async function requestProviders(
     }
 
     if (score >= 3) {
-      return result;
+      bestResult = result;
+      break;
     }
   }
 
+  // The spicy query's validation verdict rides on whichever result wins: a
+  // denied check downgraded every id-keyed provider at once, so the caller
+  // must not cache the outcome as if it were a clean answer.
+  const final = bestResult ?? queuedResult;
+  if (final?.lyrics && spicyRawPromise) {
+    const raw = await spicyRawPromise;
+    if (typeof raw?.clientValidationState === "number") {
+      final.clientValidationState = raw.clientValidationState;
+    }
+  }
   // A queue only blocks presentation when no enabled provider has usable lyrics.
-  return bestResult ?? queuedResult;
+  return final;
 }

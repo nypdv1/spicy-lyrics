@@ -85,6 +85,21 @@ export const ReviewerIcon = (
   </Icon>
 );
 
+export const LayoutSwitchIcon = (
+  <Icon>
+    <path d="M2.5 4.5h8M8.5 2 11 4.5 8.5 7" />
+    <path d="M13.5 11.5h-8M7.5 9 5 11.5 7.5 14" />
+  </Icon>
+);
+
+export const PresetsIcon = (
+  <Icon>
+    <path d="M8 2.75 14 5.5l-6 2.75L2 5.5l6-2.75Z" />
+    <path d="M2.5 8.5 8 11l5.5-2.5" />
+    <path d="M2.5 11.5 8 14l5.5-2.5" />
+  </Icon>
+);
+
 export const BugIcon = (
   <Icon>
     <rect x="4.75" y="5.5" width="6.5" height="8.25" rx="3.25" />

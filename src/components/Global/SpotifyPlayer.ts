@@ -523,10 +523,14 @@ export const SpotifyPlayer = {
     }
 
     const playbarObserver = new MutationObserver(records => {
-      if (records.some(record => record.target === rightContainer ||
+      // Spotify's playbar is never inside the lyrics page, so the rows that page
+      // mounts and unmounts while scrolling can't be it; skip them rather than
+      // run the controls selector over each one.
+      const lyricsPage = document.getElementById("SpicyLyricsPage");
+      if (records.some(record => !(lyricsPage && lyricsPage !== record.target && lyricsPage.contains(record.target)) && (record.target === rightContainer ||
         [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element &&
           (node === rightContainer || (rightContainer !== null && node.contains(rightContainer)) ||
-            node.matches(controlsSelector) || node.querySelector(controlsSelector))))) mountButtons();
+            node.matches(controlsSelector) || node.querySelector(controlsSelector)))))) mountButtons();
     });
     playbarObserver.observe(document.documentElement, { childList: true, subtree: true });
     mountButtons();

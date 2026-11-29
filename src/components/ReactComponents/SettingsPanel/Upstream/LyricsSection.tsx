@@ -28,6 +28,7 @@ import {
 import { $animatorPreset, type AnimatorPreset } from "../../../../utils/Lyrics/Animator/Tuning.ts";
 import { Select, SettingsNavContext, Slider, Toggle } from "./components.tsx";
 import { LyricsIcon } from "./icons.tsx";
+import { RendererSuggestionNote } from "../RendererSuggestionNote.tsx";
 import type { GroupDef, SectionDef } from "./model.ts";
 
 // Built once: the Control components must keep their identity across renders.
@@ -93,6 +94,7 @@ const groups: GroupDef[] = [
         description:
           "Visual design of rendered lyrics. \"Spring\" is the default Spicy Lyrics renderer you know.",
         keywords: "simple lyrics mode refreshed renderer animation effects plain spring bloom",
+        useNote: () => <RendererSuggestionNote />,
         Control: ({ label }) => (
           <Select
             label={label}

@@ -45,11 +45,11 @@ export const FORK_SETTING_CATEGORIES: Record<string, SettingsCategoryId> = {
   "interface-disable-popup": "interface",
   "interface-popup-cover": "interface",
   "interface-popup-cover-artwork": "interface",
+  "interface-popup-lyrics-artwork-bg": "interface",
   "interface-popup-cover-no-lyrics": "interface",
   "interface-view-controls": "interface",
   "interface-always-fullscreen": "interface",
   "interface-auto-queue": "interface",
-  "interface-fullscreen-volume": "interface",
   "interface-release-year": "interface",
   "interface-music-video-stage": "interface",
   "interface-nowbar-moving-artwork": "interface",
@@ -67,6 +67,107 @@ export const FORK_SETTING_CATEGORIES: Record<string, SettingsCategoryId> = {
   "advanced-cache-button": "sources",
   "advanced-cache-actions": "sources",
 };
+
+/**
+ * Subcategories within a tab, in display order. Each one is a heading in its tab,
+ * and `settingIds` are the rows that sit under it. A tab short enough to read at a
+ * glance has none. The ids are what anchors and the jump bar refer to, so keep
+ * them stable; labels can change freely.
+ */
+export const SETTINGS_SUBCATEGORIES = [
+  {
+    id: "appearance-background",
+    category: "appearance",
+    label: "Background",
+    settingIds: ["appearance-background-type", "appearance-background-blur", "appearance-beat-sync-background", "appearance-npv-background"],
+  },
+  {
+    id: "appearance-font",
+    category: "appearance",
+    label: "Font",
+    settingIds: ["appearance-custom-font"],
+  },
+  {
+    id: "appearance-controls",
+    category: "appearance",
+    label: "Controls & Footer",
+    settingIds: ["appearance-pinned-footer", "appearance-sliderbar-styling"],
+  },
+  {
+    id: "appearance-settings",
+    category: "appearance",
+    label: "Settings Panel",
+    settingIds: ["appearance-settings-design", "appearance-upstream-layout"],
+  },
+  {
+    id: "appearance-performance",
+    category: "appearance",
+    label: "Performance",
+    settingIds: ["appearance-fps-limit", "appearance-fps-cap"],
+  },
+  {
+    id: "lyrics-layout",
+    category: "lyrics",
+    label: "Layout",
+    settingIds: ["lyrics-size", "lyrics-center", "lyrics-right-align", "lyrics-wide-duet-padding", "lyrics-romanization-display", "lyrics-line-hover", "lyrics-minimal-mode", "lyrics-credits-follow-singer", "lyrics-loading-skeleton"],
+  },
+  {
+    id: "lyrics-timing",
+    category: "lyrics",
+    label: "Timing",
+    settingIds: ["lyrics-playback-offset", "lyrics-seek-compensation"],
+  },
+  {
+    id: "lyrics-scrolling",
+    category: "lyrics",
+    label: "Scrolling",
+    settingIds: ["lyrics-early-scroll", "lyrics-early-scroll-time", "lyrics-static-autoscroll", "lyrics-smooth-scrolling", "lyrics-calm-bloom-scroll", "lyrics-scroll-motion-blur", "lyrics-scroll-motion-blur-mode", "lyrics-scroll-active"],
+  },
+  {
+    id: "lyrics-words",
+    category: "lyrics",
+    label: "Words & Syllables",
+    settingIds: ["lyrics-syllable-merge", "lyrics-syllable-pace", "lyrics-vocal-stutters", "lyrics-long-word-threshold"],
+  },
+  {
+    id: "interface-general",
+    category: "interface",
+    label: "General",
+    settingIds: ["interface-no-lyrics-notice", "interface-view-controls", "interface-remove-spotify-lyrics", "interface-open-profiles-browser", "lyrics-community-display-names"],
+  },
+  {
+    id: "interface-fullscreen",
+    category: "interface",
+    label: "Fullscreen & Cinema",
+    settingIds: ["interface-always-fullscreen", "interface-animate-close", "interface-escape-key", "interface-auto-queue", "interface-hide-nowbar-cinema"],
+  },
+  {
+    id: "interface-nowbar",
+    category: "interface",
+    label: "NowBar & Artwork",
+    settingIds: ["interface-lock-media-box", "interface-release-year", "interface-nowbar-moving-artwork", "interface-motion-artwork", "interface-motion-artwork-priority", "interface-motion-artwork-stage", "interface-canvas-stage"],
+  },
+  {
+    id: "interface-popup",
+    category: "interface",
+    label: "Popup Window",
+    settingIds: ["interface-disable-popup", "interface-popup-cover", "interface-popup-cover-no-lyrics", "interface-popup-cover-artwork", "interface-popup-lyrics-artwork-bg"],
+  },
+  {
+    id: "interface-sidebar",
+    category: "interface",
+    label: "Now Playing Sidebar",
+    settingIds: ["interface-disable-npv", "interface-hide-empty-npv"],
+  },
+] as const satisfies ReadonlyArray<{ id: string; category: SettingsCategoryId; label: string; settingIds: readonly string[] }>;
+
+export type SettingsSubcategoryId = (typeof SETTINGS_SUBCATEGORIES)[number]["id"];
+
+export const subcategoriesIn = (category: SettingsCategoryId) =>
+  SETTINGS_SUBCATEGORIES.filter((subcategory) => subcategory.category === category);
+
+export const getSubcategory = (id: SettingsSubcategoryId) =>
+  SETTINGS_SUBCATEGORIES.find((subcategory) => subcategory.id === id)!;
 
 export const settingsInCategory = (category: SettingsCategoryId) =>
   Object.entries(FORK_SETTING_CATEGORIES)

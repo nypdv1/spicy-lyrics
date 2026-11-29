@@ -19,6 +19,12 @@ import { cubicBezier } from "./Animator/CubicBezier.ts";
 const GAP_NORMAL = 1;      // 1cqw — line↔line and bg-line↔next-line
 const GAP_LINE_TO_BG = 0.2; // 0.2cqw — line↔bg-line (bg sits closer to its parent)
 const PINNED_FOOTER_BOTTOM_OFFSET = 20;
+// Bottom margin while the footer is folded into the scroll flow: keeps it
+// clear of the regular bottom fade once it's content.
+const DOCKED_FOOTER_BOTTOM_MARGIN = 96;
+// Distance scrolled back up past the pinned strip's size before a docked
+// footer re-pins, so the boundary can't flicker as its room is added/removed.
+const FOOTER_REPIN_SLACK = 80;
 
 function setPinnedFooterProperty(element: HTMLElement | null | undefined, name: string, value: string): void {
   if (!element) return;
@@ -146,6 +152,11 @@ export function fadesAwayPreviousLines(page: Element | null | undefined): boolea
 // `v`) springs toward `goal`. A row still waiting its turn takes `next` as its
 // goal once the clock reaches `at` (0 when nothing is waiting). A timed row
 // (tweenDur set) instead runs from `tweenFrom` to `goal` starting at `tweenAt`.
+// Directional motion blur: weight of each trail copy, nearest the line first
+// (sums to 1), and the longest trail drawn.
+const MOTION_TRAIL_WEIGHTS = [0.36, 0.28, 0.21, 0.15] as const;
+const MOTION_TRAIL_MAX_PX = 24;
+
 type CascadeRow = {
   p: number;
   v: number;
@@ -310,6 +321,11 @@ class LyricsVirtualizer {
   private _bottomMaskRAF: number | null = null;
   // What the full pinned-footer margin was last measured for (see _updatePinnedFooterLayout).
   private _pinnedFooterMeasuredFor: string | null = null;
+  // The pinned footer folded back into the scroll flow (see _syncFooterDock).
+  private _footerDocked = false;
+  // The pinned strip's size when the footer docked; scrolling back up by more
+  // than this plus FOOTER_REPIN_SLACK re-pins it.
+  private _footerDockZone = 0;
   // Layout the glide needs every frame, read once per retarget rather than per
   // frame — each read here forces a layout on top of the lyrics animator's writes.
   // Null means "stale, re-read next frame" (set on viewport resizes).
@@ -371,71 +387,146 @@ class LyricsVirtualizer {
   private _cascadeLastTs: number | null = null;
   private _motionBlurPx = 0;
   private _motionBlurMode: ScrollMotionBlurMode | null = null;
+  // Signed when directional: positive trails below (the list is moving up).
+  private _motionBlurDir = 0;
+  // Velocity after smoothing, in px/s, signed. Raw per-frame speed jitters with
+  // frame timing, which made the blur strength flicker.
+  private _motionBlurVel = 0;
+  private _motionBlurNodes: {
+    offsets: Element[];
+    pairs: Element[];
+    tail: Element;
+    tailBlur: Element;
+    out: Element;
+  } | null = null;
 
-  private _getMotionBlurNode(doc: Document): SVGFEGaussianBlurElement | null {
-    const existing = doc.getElementById("sl-scroll-motion-blur-fe");
-    if (existing) return existing as unknown as SVGFEGaussianBlurElement;
+  // The directional filter: four copies of the lyrics shifted along the motion,
+  // weighted heavier near the line and fading out behind it, softened so the
+  // copies merge into one trail, then laid under the sharp original. The line
+  // keeps a crisp edge where it is, and the streak only extends where it came from.
+  private _getMotionBlurNodes(doc: Document): NonNullable<LyricsVirtualizer["_motionBlurNodes"]> | null {
+    if (this._motionBlurNodes?.out.isConnected && this._motionBlurNodes.out.ownerDocument === doc) {
+      return this._motionBlurNodes;
+    }
+    doc.getElementById("sl-scroll-motion-blur-svg")?.remove();
     const body = doc.body;
     if (!body) return null;
     const svgNS = "http://www.w3.org/2000/svg";
-    const svg = doc.createElementNS(svgNS, "svg");
-    svg.setAttribute("id", "sl-scroll-motion-blur-svg");
-    svg.setAttribute("width", "0");
-    svg.setAttribute("height", "0");
-    svg.setAttribute("aria-hidden", "true");
-    svg.style.cssText = "position:absolute;width:0;height:0;pointer-events:none;";
-    const defs = doc.createElementNS(svgNS, "defs");
-    const filter = doc.createElementNS(svgNS, "filter");
-    filter.setAttribute("id", "sl-scroll-motion-blur");
-    filter.setAttribute("x", "-10%");
-    filter.setAttribute("y", "-10%");
-    filter.setAttribute("width", "120%");
-    filter.setAttribute("height", "120%");
-    const fe = doc.createElementNS(svgNS, "feGaussianBlur");
-    fe.setAttribute("id", "sl-scroll-motion-blur-fe");
-    fe.setAttribute("in", "SourceGraphic");
-    fe.setAttribute("stdDeviation", "0 0");
-    filter.appendChild(fe);
+    const el = (name: string, attrs: Record<string, string>): Element => {
+      const node = doc.createElementNS(svgNS, name);
+      for (const k in attrs) node.setAttribute(k, attrs[k]);
+      return node;
+    };
+    const svg = el("svg", { id: "sl-scroll-motion-blur-svg", width: "0", height: "0", "aria-hidden": "true" });
+    (svg as SVGElement).style.cssText = "position:absolute;width:0;height:0;pointer-events:none;";
+    const defs = el("defs", {});
+    const filter = el("filter", {
+      id: "sl-scroll-motion-blur",
+      x: "-10%",
+      y: "-10%",
+      width: "120%",
+      height: "120%",
+      // Blend in the same space CSS blur does, and skip the linearRGB round trip.
+      "color-interpolation-filters": "sRGB",
+    });
+    const offsets = [1, 2, 3, 4].map((i) =>
+      el("feOffset", { in: "SourceGraphic", dx: "0", dy: "0", result: `t${i}` })
+    );
+    const [w1, w2, w3, w4] = MOTION_TRAIL_WEIGHTS;
+    const pairs = [
+      el("feComposite", {
+        in: "t1", in2: "t2", operator: "arithmetic",
+        k1: "0", k2: String(w1 / (w1 + w2)), k3: String(w2 / (w1 + w2)), k4: "0", result: "m12",
+      }),
+      el("feComposite", {
+        in: "t3", in2: "t4", operator: "arithmetic",
+        k1: "0", k2: String(w3 / (w3 + w4)), k3: String(w4 / (w3 + w4)), k4: "0", result: "m34",
+      }),
+    ];
+    const tail = el("feComposite", {
+      in: "m12", in2: "m34", operator: "arithmetic",
+      k1: "0", k2: String(w1 + w2), k3: String(w3 + w4), k4: "0", result: "tail",
+    });
+    const tailBlur = el("feGaussianBlur", { in: "tail", stdDeviation: "0 0", result: "tailSoft" });
+    const out = el("feComposite", {
+      in: "SourceGraphic", in2: "tailSoft", operator: "arithmetic",
+      k1: "0", k2: "1", k3: "0", k4: "0",
+    });
+    for (const n of [...offsets, ...pairs, tail, tailBlur, out]) filter.appendChild(n);
     defs.appendChild(filter);
     svg.appendChild(defs);
     body.appendChild(svg);
-    return fe;
+    this._motionBlurNodes = { offsets, pairs, tail, tailBlur, out };
+    return this._motionBlurNodes;
   }
 
+  private _clearMotionBlur(): void {
+    const vc = this._virtualContainer;
+    if (this._motionBlurPx !== 0 && vc) {
+      vc.removeAttribute("data-motion-blur");
+      vc.style.removeProperty("--sl-scroll-blur");
+    }
+    this._motionBlurPx = 0;
+    this._motionBlurMode = null;
+    this._motionBlurDir = 0;
+    this._motionBlurVel = 0;
+  }
+
+  // `pxPerSec` is signed in scroll direction: positive while the list moves up.
   private _setMotionBlur(pxPerSec: number): void {
     const vc = this._virtualContainer;
-    if (!vc || !$scrollMotionBlur.get() || pxPerSec <= 25) {
-      if (this._motionBlurPx !== 0 && vc) {
-        vc.removeAttribute("data-motion-blur");
-        vc.style.removeProperty("--sl-scroll-blur");
-      }
-      this._motionBlurPx = 0;
-      this._motionBlurMode = null;
+    if (!vc || !$scrollMotionBlur.get() || !Number.isFinite(pxPerSec) || pxPerSec === 0) {
+      this._clearMotionBlur();
       return;
     }
+    // Rise quickly so the blur arrives with the motion, fall more gently so it
+    // fades out with the glide instead of snapping off. A direction change
+    // starts over rather than averaging through zero.
+    const prev = this._motionBlurVel;
+    if (prev !== 0 && Math.sign(prev) !== Math.sign(pxPerSec)) this._motionBlurVel = pxPerSec;
+    else this._motionBlurVel = prev + (pxPerSec - prev) * (Math.abs(pxPerSec) > Math.abs(prev) ? 0.6 : 0.3);
+    const vel = this._motionBlurVel;
+    const speed = Math.abs(vel);
+
     const mode = $scrollMotionBlurMode.get();
-    const blur =
-      mode === "directional"
-        ? Math.min(9, Math.round(((pxPerSec - 25) / 50) * 2) / 2)
-        : Math.min(8, Math.round(((pxPerSec - 25) / 40) * 4) / 4);
-    if (blur === this._motionBlurPx && mode === this._motionBlurMode) return;
-    this._motionBlurPx = blur;
-    this._motionBlurMode = mode;
+    let blur: number;
+    if (mode === "directional") {
+      // Trail length is the distance covered in one 60 Hz frame, so the streak
+      // matches how far the line actually travels; it starts once it's 1 px long.
+      const len = speed / 60;
+      blur = len < 1 ? 0 : Math.min(MOTION_TRAIL_MAX_PX, Math.round(len * 2) / 2);
+    } else {
+      blur = speed <= 25 ? 0 : Math.min(8, Math.round(((speed - 25) / 40) * 4) / 4);
+    }
+    const dir = mode === "directional" ? Math.sign(vel) : 0;
+    if (blur === this._motionBlurPx && mode === this._motionBlurMode && dir === this._motionBlurDir) return;
     if (blur <= 0) {
       vc.removeAttribute("data-motion-blur");
       vc.style.removeProperty("--sl-scroll-blur");
+      this._motionBlurPx = 0;
+      this._motionBlurMode = mode;
+      this._motionBlurDir = dir;
       return;
     }
     if (mode === "directional") {
-      const fe = this._getMotionBlurNode(vc.ownerDocument);
-      if (!fe) return;
-      fe.setAttribute("stdDeviation", `0 ${blur}`);
+      const nodes = this._getMotionBlurNodes(vc.ownerDocument);
+      if (!nodes) return;
+      nodes.offsets.forEach((n, i) => n.setAttribute("dy", ((dir * blur * (i + 1)) / 4).toFixed(2)));
+      // Half the tap spacing fills the gaps between copies without blurring the trail away.
+      nodes.tailBlur.setAttribute("stdDeviation", `0 ${(blur / 8).toFixed(2)}`);
+      // Short trails stay mostly sharp; long ones give more of the line to the streak.
+      const core = 0.72 - 0.3 * Math.min(1, blur / MOTION_TRAIL_MAX_PX);
+      nodes.out.setAttribute("k2", core.toFixed(3));
+      nodes.out.setAttribute("k3", (1 - core).toFixed(3));
       vc.style.removeProperty("--sl-scroll-blur");
       vc.setAttribute("data-motion-blur", "directional");
     } else {
       vc.style.setProperty("--sl-scroll-blur", `${blur}px`);
       vc.setAttribute("data-motion-blur", "smooth");
     }
+    this._motionBlurPx = blur;
+    this._motionBlurMode = mode;
+    this._motionBlurDir = dir;
   }
   // The retry chain in flight was started by a ripple scroll.
   private _cascadeChain = false;
@@ -962,10 +1053,148 @@ class LyricsVirtualizer {
     if (!scrollEl?.isConnected) return;
     const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1;
     scrollEl.closest<HTMLElement>(".LyricsContent")?.classList.toggle("LyricsScrollAtBottom", atBottom);
+    this._syncFooterDock(scrollEl);
   };
+
+  // The strip of viewport the pinned footer owns: its height, bottom offset,
+  // and the extra fade the mask lifts for it. Mirrors _updatePinnedFooterLayout.
+  private _pinnedFooterZone(): number {
+    const footerHeight =
+      this._pinnedFooterHeight ?? this._pinnedFooterElement?.offsetHeight ?? 0;
+    return (
+      footerHeight +
+      PINNED_FOOTER_BOTTOM_OFFSET +
+      Math.max(48, Math.min(120, footerHeight * 0.75))
+    );
+  }
+
+  // At the end of the list the pinned footer folds back into the scroll flow,
+  // so the last line can rise past the space it was holding and the credits
+  // arrive as content below it. Scrolling back up past the room the footer
+  // needed re-pins it.
+  private _syncFooterDock(scrollEl: HTMLElement): void {
+    const page = scrollEl.closest<HTMLElement>("#SpicyLyricsPage");
+    const pinned =
+      (page?.classList.contains("PinnedFooterMode_Full") ||
+        page?.classList.contains("PinnedFooterMode_NoWriters")) &&
+      !page?.classList.contains("CardMode");
+    if (
+      !pinned ||
+      this._allElements.length === 0 ||
+      !isExperimentEnabled("footerRejoinsLyrics")
+    ) {
+      if (this._footerDocked) this._setFooterDocked(false);
+      return;
+    }
+    if (!this._footerDocked) {
+      if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2) {
+        this._setFooterDocked(true);
+      }
+      return;
+    }
+    if (
+      scrollEl.scrollHeight - scrollEl.clientHeight - scrollEl.scrollTop >
+      this._footerDockZone + FOOTER_REPIN_SLACK
+    ) {
+      this._setFooterDocked(false);
+    }
+  }
+
+  // Moves `el` between the pinned layer and the scroll flow while keeping its
+  // screen position continuous: it starts rendered at its old rect and eases
+  // into the new one. Skipped under reduced motion — the move itself is instant.
+  private _animateFooterMove(el: HTMLElement, move: () => void): void {
+    if (this._window().matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      move();
+      return;
+    }
+    const before = el.getBoundingClientRect();
+    move();
+    const after = el.getBoundingClientRect();
+    const dx = before.left - after.left;
+    const dy = before.top - after.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    el.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px)` },
+        { transform: "translate(0px, 0px)" },
+      ],
+      { duration: LAYOUT_GLIDE_MS, easing: LAYOUT_GLIDE_EASING, composite: "add" }
+    );
+  }
+
+  private _setFooterDocked(docked: boolean): void {
+    if (this._footerDocked === docked) return;
+    const layer =
+      this._pinnedFooterElement ??
+      this._virtualContainer
+        ?.closest<HTMLElement>(".LyricsContent")
+        ?.parentElement?.querySelector<HTMLElement>(".LyricsPinnedFooter") ??
+      null;
+    const scrollContainer = this._virtualContainer?.parentElement;
+    const page = scrollContainer?.closest<HTMLElement>("#SpicyLyricsPage");
+    if (!layer || !scrollContainer || !page) return;
+    const fullMode = page.classList.contains("PinnedFooterMode_Full");
+    if (docked) {
+      this._footerDockZone = this._pinnedFooterZone();
+      if (fullMode) {
+        const pinnedFooter = layer.querySelector<HTMLElement>(
+          ":scope > .SongCredits"
+        );
+        // A footer already back in the flow (e.g. a rebuild left it there)
+        // still counts as docked — adopt it instead of failing the move.
+        if (
+          !pinnedFooter &&
+          !scrollContainer.querySelector(":scope > .SongCredits")
+        )
+          return;
+        this._footerDocked = true;
+        if (pinnedFooter)
+          this._animateFooterMove(pinnedFooter, () =>
+            scrollContainer.appendChild(pinnedFooter)
+          );
+      } else {
+        const footer = scrollContainer.querySelector<HTMLElement>(
+          ":scope > .SongCredits"
+        );
+        const details = [
+          ...layer.querySelectorAll<HTMLElement>(":scope > .PinnedFooterDetail"),
+        ];
+        if (
+          !footer ||
+          (details.length === 0 &&
+            !footer.querySelector(":scope > .PinnedFooterDetail"))
+        )
+          return;
+        this._footerDocked = true;
+        for (const detail of details)
+          this._animateFooterMove(detail, () => footer.appendChild(detail));
+      }
+    } else {
+      this._footerDocked = false;
+      if (fullMode) {
+        const footer = scrollContainer.querySelector<HTMLElement>(
+          ":scope > .SongCredits"
+        );
+        if (footer) this._animateFooterMove(footer, () => layer.appendChild(footer));
+      } else {
+        const footer = scrollContainer.querySelector<HTMLElement>(
+          ":scope > .SongCredits"
+        );
+        footer
+          ?.querySelectorAll<HTMLElement>(":scope > .PinnedFooterDetail")
+          .forEach((detail) =>
+            this._animateFooterMove(detail, () => layer.appendChild(detail))
+          );
+      }
+    }
+    page.classList.toggle("PinnedFooterDocked", docked);
+    this._updatePinnedFooterLayout();
+  }
 
   syncPinnedFooter(): void {
     this._updatePinnedFooterLayout();
+    if (this._scrollEl) this._syncFooterDock(this._scrollEl);
   }
 
   private _updatePinnedFooterLayout(): void {
@@ -991,6 +1220,29 @@ class LyricsVirtualizer {
       ".LyricsPinnedFooter"
     );
     if (!footerLayer) return;
+
+    // The credits live in the scroll flow — docked by _setFooterDocked, or left
+    // there by a rebuild the flag didn't survive. NoWriters: writers are always
+    // in flow, so the tell is a pinned detail below the scroll container.
+    const creditsInFlow =
+      footerLayer.childElementCount === 0 &&
+      scrollContainer.querySelector(
+        ":scope > .SongCredits, .PinnedFooterDetail"
+      ) !== null;
+    if (this._footerDocked || creditsInFlow) {
+      // The footer is part of the scroll flow again: no pinned strip for the
+      // mask to lift over, only a modest margin to keep it off the bottom fade.
+      setPinnedFooterProperty(footerLayer, "left", "");
+      setPinnedFooterProperty(footerLayer, "right", "");
+      setPinnedFooterProperty(
+        scrollContainer,
+        "--SL-PinnedFooterBottomMargin",
+        `${DOCKED_FOOTER_BOTTOM_MARGIN}px`
+      );
+      setPinnedFooterProperty(lyricsContent, "--SL-PinnedFooterTrackBottom", "");
+      setPinnedFooterProperty(lyricsContent, "--SL-PinnedFooterFadeHeight", "");
+      return;
+    }
 
     // Read all geometry before writing inherited CSS properties. Interleaving
     // those writes with height reads forced another layout for each read.
@@ -1031,8 +1283,10 @@ class LyricsVirtualizer {
         this._allElements.length - 1
       ] as { end: number } | undefined;
       // Depends on the list's length, the viewport and the footer, not on where the list is
-      // scrolled: measured again only when one of those changed.
-      const measuredFor = `${lastMeasurement?.end}:${footerHeight}:${this._containerWidth}:${scrollEl?.clientHeight}`;
+      // scrolled: measured again only when one of those changed. scrollHeight is in the
+      // key too — a margin computed against a transient content height would otherwise
+      // stick until something else happened to change the rest of the key.
+      const measuredFor = `${lastMeasurement?.end}:${footerHeight}:${this._containerWidth}:${scrollEl?.clientHeight}:${scrollEl?.scrollHeight}`;
       if (scrollEl && lastMeasurement && measuredFor !== this._pinnedFooterMeasuredFor) {
         this._pinnedFooterMeasuredFor = measuredFor;
         const scrollRect = scrollEl.getBoundingClientRect();
@@ -1318,6 +1572,9 @@ class LyricsVirtualizer {
     this._maid.Give(() => {
       scrollEl.removeEventListener("scroll", this._syncBottomMask);
       lyricsContent?.classList.remove("LyricsScrollAtBottom");
+      lyricsContent
+        ?.closest("#SpicyLyricsPage")
+        ?.classList.remove("PinnedFooterDocked");
     });
     this._window().requestAnimationFrame(() => {
       if (this._scrollEl === scrollEl) this._syncBottomMask();
@@ -2145,6 +2402,7 @@ class LyricsVirtualizer {
     this._cascadeLastTs = ts;
     const now = performance.now();
     const w = CASCADE_FREQUENCY * 2 * Math.PI;
+    // Largest per-row move this frame, keeping its sign for the blur direction.
     let maxStepDelta = 0;
     for (const [idx, row] of this._cascadeRows) {
       if (row.tweenDur) {
@@ -2152,8 +2410,8 @@ class LyricsVirtualizer {
         const u = Math.min(1, Math.max(0, (now - row.tweenAt!) / row.tweenDur));
         const easeFn = $calmBloomScroll.get() ? BLOOM_CALM_EASE : BLOOM_SCROLL_EASE;
         row.p = row.tweenFrom! + (row.goal - row.tweenFrom!) * easeFn(u);
-        const stepDelta = Math.abs(row.p - prevP);
-        if (stepDelta > maxStepDelta) maxStepDelta = stepDelta;
+        const stepDelta = row.p - prevP;
+        if (Math.abs(stepDelta) > Math.abs(maxStepDelta)) maxStepDelta = stepDelta;
         if (u >= 1 && row.goal === this._cascadeScroll) {
           row.p = row.goal;
           this._drawCascadeRow(idx, row);
@@ -2171,8 +2429,8 @@ class LyricsVirtualizer {
       for (let left = elapsed; left > 0; left -= CASCADE_MAX_STEP) {
         stepCascadeRow(row, Math.min(left, CASCADE_MAX_STEP), w);
       }
-      const stepDelta = Math.abs(row.p - prevP);
-      if (stepDelta > maxStepDelta) maxStepDelta = stepDelta;
+      const stepDelta = row.p - prevP;
+      if (Math.abs(stepDelta) > Math.abs(maxStepDelta)) maxStepDelta = stepDelta;
       const home =
         row.at === 0 &&
         row.goal === this._cascadeScroll &&
@@ -2452,8 +2710,8 @@ class LyricsVirtualizer {
     }
     const position = Math.max(0, stepped);
 
-    const moved =
-      this._smoothLastPosition === null ? Infinity : Math.abs(position - this._smoothLastPosition);
+    const delta = this._smoothLastPosition === null ? NaN : position - this._smoothLastPosition;
+    const moved = Number.isNaN(delta) ? Infinity : Math.abs(delta);
     this._smoothLastPosition = position;
     const settled =
       Math.abs(position - goal) < SMOOTH_SCROLL_SETTLE_PX &&
@@ -2473,7 +2731,7 @@ class LyricsVirtualizer {
       this._smoothLastWhole = whole;
     }
     this._setSmoothFraction(fraction);
-    this._setMotionBlur(stepDt > 0 && Number.isFinite(moved) ? moved / stepDt : 0);
+    this._setMotionBlur(stepDt > 0 && Number.isFinite(delta) ? delta / stepDt : 0);
 
     // Same Wayland guard as the retry chain: a programmatic write may not
     // dispatch 'scroll', so push the offset into TanStack ourselves. This also
@@ -2894,6 +3152,12 @@ class LyricsVirtualizer {
     this._pinnedFooterObserver = null;
     this._pinnedFooterElement = null;
     this._pinnedFooterHeight = null;
+    this._pinnedFooterMeasuredFor = null;
+    // Hand the credits back to the pinned layer so the next apply sees a pinned
+    // footer again — leaving them in the flow would orphan them here.
+    if (this._footerDocked) this._setFooterDocked(false);
+    this._footerDocked = false;
+    this._footerDockZone = 0;
     this._spacer = null;
 
     try {

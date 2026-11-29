@@ -17,7 +17,7 @@ import {
   $pinnedFooterMode,
   $useUpstreamSettingsLayout,
 } from "../../../utils/stores.ts";
-import { matches, Row, SectionTitle, Select, Slider, Toggle } from "./components.tsx";
+import { matches, Row, SectionTitle, Select, Slider, Subsection, Toggle } from "./components.tsx";
 import { ExperimentSettings } from "./ExperimentsPanel.tsx";
 import { isGoogleFont } from "../../../utils/googleFonts.ts";
 import { FontPreviewPicker } from "./FontPreviewPicker.tsx";
@@ -82,100 +82,101 @@ export default function AppearanceSection({ query, sectionFilter, showHidden = f
   const newDesign = visible("appearance-settings-design") && matches(query, "New Settings and Update Design", "Use the lavender design for settings, update dialogs, and notifications. Disable for classic neutral styling.");
   const upstreamLayout = visible("appearance-upstream-layout") && matches(query, "Use New Settings Layout", "Switch to the updated upstream settings layout. Your current settings remain unchanged and you can switch back at any time.");
 
-  if (!r1 && !r2 && !r2a && !r2b && !r3 && !r4 && !r6 && !r7 && !r8 && !r9 && !r10 && !newDesign && !upstreamLayout) return null;
+  if (!r1 && !r2 && !r2a && !r2b && !r3 && !r4 && !rBeat && !r6 && !r7 && !r8 && !r9 && !r10 && !newDesign && !upstreamLayout) return null;
 
   return (
     <>
       <SectionTitle>Appearance</SectionTitle>
 
-      {r3 && (
-        <Row settingId="appearance-background-type" label="Background Type" description="Choose the dynamic, legacy, static image, or color background." note={canvasStageEnabled && canvasStageBackgroundNote(staticBackgroundMode) && "Canvas Stage doesn't play with this background: songs with a Canvas show the cover instead. Pick Default or None (Transparent) to see it."}>
-          <Select
-            value={staticBackgroundMode === "off" ? "default" : staticBackgroundMode}
-            options={bgModeOptions}
-            labels={bgModeLabels}
-            onChange={(v) => $staticBackgroundMode.set(v)}
-          />
-        </Row>
-      )}
-
-      {r6 && (
-        <Row settingId="appearance-background-blur" label="Background Blur" description="Soften the static background image." stacked>
-          <Slider
-            value={staticBackgroundBlur}
-            min={0}
-            max={48}
-            step={1}
-            defaultValue={0}
-            unit="px"
-            onChange={(v) => $staticBackgroundBlur.set(v)}
-          />
-        </Row>
-      )}
-
-      {r7 && (
-        <Row settingId="appearance-pinned-footer" label="Pinned Lyrics Footer" description="Keep source and community credits visible. Full also pins writers.">
-          <Select value={pinnedFooterMode} options={["Off", "No Writers", "Full"]} onChange={(value) => $pinnedFooterMode.set(value as typeof pinnedFooterMode)} />
-        </Row>
-      )}
-      {rBeat && (
-        <Row settingId="appearance-beat-sync-background" label="Beat-Synced Background" description="Pulse the Dynamic (Kawarp) background on each beat using Spotify's beat map.">
-          <Toggle checked={beatSyncBackground} onChange={(v) => $beatSyncBackground.set(v)} />
-        </Row>
-      )}
-      {r4 && (
-        <Row settingId="appearance-npv-background"
-          label="Display Dynamic Background in Now Playing View"
-          description="Show the animated background in the Now Playing panel."
-        >
-          <Toggle checked={showNpvDynamicBg} onChange={(v) => $showNpvDynamicBg.set(v)} />
-        </Row>
-      )}
-      {r8 && <ExperimentSettings experimentIds={["newProgressBarStyling"]} showBuiltIn={false} />}
-      {newDesign && <ExperimentSettings experimentIds={["newSettingsDesign"]} showBuiltIn={false} />}
-      {upstreamLayout && (
-        <Row settingId="appearance-upstream-layout" label="Use New Settings Layout" description="Switch to the updated upstream settings layout. Your current settings remain unchanged and you can switch back at any time.">
-          <Toggle checked={useUpstreamSettingsLayout} onChange={(value) => $useUpstreamSettingsLayout.set(value)} />
-        </Row>
-      )}
-
-      {r9 && (
-        <Row settingId="appearance-fps-limit" label="Limit Animation Frame Rate" description={FPS_CAP_DESCRIPTION}>
-          <Toggle checked={fpsCapEnabled} onChange={(value) => $animationFpsCapEnabled.set(value)} />
-        </Row>
-      )}
-
-      {r10 && (
-        <Row settingId="appearance-fps-cap" label="Animation Frame Rate" description={FPS_SLIDER_DESCRIPTION} stacked>
-          <Slider value={fpsCap} min={15} max={240} step={5} defaultValue={60} unit="FPS"
-            onChange={(value) => $animationFpsCap.set(value)} />
-        </Row>
-      )}
-
-      {r1 && (
-        <Row settingId="appearance-custom-font" label="Use Custom Font" description="Use a Google Font or installed font instead of the bundled Spicy Lyrics font.">
-          <Toggle checked={customFontEnabled} onChange={(v) => $customFontEnabled.set(v)} />
-        </Row>
-      )}
-
-      {r2 && (
-        <Row label="Font Source" description="Choose Google Fonts or a locally installed system font.">
-          <Select disabled={!customFontEnabled} value={customFontSource} options={["google", "system"]} labels={["Google Fonts", "System Font"]} onChange={(value) => $customFontSource.set(value as typeof customFontSource)} />
-        </Row>
-      )}
-
-      {r2a && (
-        <Row label="Google Font" description="Browse Google Fonts with live previews. The selected font loads through coolLabs Fonts.">
-          <FontPreviewPicker disabled={!customFontEnabled} source="google" value={isGoogleFont(customGoogleFont) ? customGoogleFont : ""} onChange={(value) => $customGoogleFont.set(value)} />
-        </Row>
-      )}
-
-      {r2b && (
-        <Row label="System Font" description="Browse installed fonts with live previews.">
-          <FontPreviewPicker disabled={!customFontEnabled} source="system" value={customSystemFont} onChange={(value) => $customSystemFont.set(value)} />
-        </Row>
-      )}
-
+      <Subsection id="appearance-background">
+        {r3 && (
+          <Row settingId="appearance-background-type" label="Background Type" description="Choose the dynamic, legacy, static image, or color background." note={canvasStageEnabled && canvasStageBackgroundNote(staticBackgroundMode) && "Canvas Stage doesn't play with this background: songs with a Canvas show the cover instead. Pick Default or None (Transparent) to see it."}>
+            <Select
+              value={staticBackgroundMode === "off" ? "default" : staticBackgroundMode}
+              options={bgModeOptions}
+              labels={bgModeLabels}
+              onChange={(v) => $staticBackgroundMode.set(v)}
+            />
+          </Row>
+        )}
+        {r6 && (
+          <Row settingId="appearance-background-blur" label="Background Blur" description="Soften the static background image." stacked>
+            <Slider
+              value={staticBackgroundBlur}
+              min={0}
+              max={48}
+              step={1}
+              defaultValue={0}
+              unit="px"
+              onChange={(v) => $staticBackgroundBlur.set(v)}
+            />
+          </Row>
+        )}
+        {rBeat && (
+          <Row settingId="appearance-beat-sync-background" label="Beat-Synced Background" description="Pulse the Dynamic (Kawarp) background on each beat using Spotify's beat map.">
+            <Toggle checked={beatSyncBackground} onChange={(v) => $beatSyncBackground.set(v)} />
+          </Row>
+        )}
+        {r4 && (
+          <Row settingId="appearance-npv-background"
+            label="Display Dynamic Background in Now Playing View"
+            description="Show the animated background in the Now Playing panel."
+          >
+            <Toggle checked={showNpvDynamicBg} onChange={(v) => $showNpvDynamicBg.set(v)} />
+          </Row>
+        )}
+      </Subsection>
+      <Subsection id="appearance-font">
+        {r1 && (
+          <Row settingId="appearance-custom-font" label="Use Custom Font" description="Use a Google Font or installed font instead of the bundled Spicy Lyrics font.">
+            <Toggle checked={customFontEnabled} onChange={(v) => $customFontEnabled.set(v)} />
+          </Row>
+        )}
+        {r2 && (
+          <Row label="Font Source" description="Choose Google Fonts or a locally installed system font.">
+            <Select disabled={!customFontEnabled} value={customFontSource} options={["google", "system"]} labels={["Google Fonts", "System Font"]} onChange={(value) => $customFontSource.set(value as typeof customFontSource)} />
+          </Row>
+        )}
+        {r2a && (
+          <Row label="Google Font" description="Browse Google Fonts with live previews. The selected font loads through coolLabs Fonts.">
+            <FontPreviewPicker disabled={!customFontEnabled} source="google" value={isGoogleFont(customGoogleFont) ? customGoogleFont : ""} onChange={(value) => $customGoogleFont.set(value)} />
+          </Row>
+        )}
+        {r2b && (
+          <Row label="System Font" description="Browse installed fonts with live previews.">
+            <FontPreviewPicker disabled={!customFontEnabled} source="system" value={customSystemFont} onChange={(value) => $customSystemFont.set(value)} />
+          </Row>
+        )}
+      </Subsection>
+      <Subsection id="appearance-controls">
+        {r7 && (
+          <Row settingId="appearance-pinned-footer" label="Pinned Lyrics Footer" description="Keep source and community credits visible. Full also pins writers.">
+            <Select value={pinnedFooterMode} options={["Off", "No Writers", "Full"]} onChange={(value) => $pinnedFooterMode.set(value as typeof pinnedFooterMode)} />
+          </Row>
+        )}
+        {r8 && <ExperimentSettings experimentIds={["newProgressBarStyling"]} showBuiltIn={false} />}
+      </Subsection>
+      <Subsection id="appearance-settings">
+        {newDesign && <ExperimentSettings experimentIds={["newSettingsDesign"]} showBuiltIn={false} />}
+        {upstreamLayout && (
+          <Row settingId="appearance-upstream-layout" label="Use New Settings Layout" description="Switch to the updated upstream settings layout. Your current settings remain unchanged and you can switch back at any time.">
+            <Toggle checked={useUpstreamSettingsLayout} onChange={(value) => $useUpstreamSettingsLayout.set(value)} />
+          </Row>
+        )}
+      </Subsection>
+      <Subsection id="appearance-performance">
+        {r9 && (
+          <Row settingId="appearance-fps-limit" label="Limit Animation Frame Rate" description={FPS_CAP_DESCRIPTION}>
+            <Toggle checked={fpsCapEnabled} onChange={(value) => $animationFpsCapEnabled.set(value)} />
+          </Row>
+        )}
+        {r10 && (fpsCapEnabled || Boolean(query.trim())) && (
+          <Row settingId="appearance-fps-cap" label="Animation Frame Rate" description={FPS_SLIDER_DESCRIPTION} stacked nested>
+            <Slider value={fpsCap} min={15} max={240} step={5} defaultValue={60} unit="FPS"
+              onChange={(value) => $animationFpsCap.set(value)} />
+          </Row>
+        )}
+      </Subsection>
     </>
   );
 }

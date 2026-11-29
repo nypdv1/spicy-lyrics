@@ -213,6 +213,20 @@ let NowBarFullscreenMaid: Maid | null = null;
 let metadataMarqueeObserver: ResizeObserver | null = null;
 let metadataMarqueeFrame = 0;
 let metadataMarqueeWindow: Window | null = null;
+let metadataMarqueeTimers: number[] = [];
+
+function CleanupMetadataMarquee() {
+  metadataMarqueeObserver?.disconnect();
+  metadataMarqueeObserver = null;
+  const w = metadataMarqueeWindow ?? window;
+  if (metadataMarqueeFrame) {
+    w.cancelAnimationFrame(metadataMarqueeFrame);
+    metadataMarqueeFrame = 0;
+  }
+  for (const id of metadataMarqueeTimers) w.clearTimeout(id);
+  metadataMarqueeTimers = [];
+  metadataMarqueeWindow = null;
+}
 
 function SyncMetadataMarquee(MetadataContainer: Element) {
   const syncPair = (containerSelector: string, spanSelector: string) => {
@@ -243,10 +257,7 @@ function SyncMetadataMarquee(MetadataContainer: Element) {
 }
 
 function WatchMetadataMarquee(MetadataContainer: HTMLElement) {
-  metadataMarqueeObserver?.disconnect();
-  if (metadataMarqueeFrame) {
-    (metadataMarqueeWindow ?? window).cancelAnimationFrame(metadataMarqueeFrame);
-  }
+  CleanupMetadataMarquee();
 
   const targetWindow = MetadataContainer.ownerDocument.defaultView ?? window;
   metadataMarqueeWindow = targetWindow;
@@ -265,8 +276,10 @@ function WatchMetadataMarquee(MetadataContainer: HTMLElement) {
   MetadataContainer.querySelectorAll<HTMLElement>(".SongName, .SongName span, .Artists, .Artists > span")
     .forEach((element) => metadataMarqueeObserver?.observe(element));
   scheduleSync();
-  targetWindow.setTimeout(scheduleSync, 80);
-  targetWindow.setTimeout(scheduleSync, 250);
+  metadataMarqueeTimers.push(
+    targetWindow.setTimeout(scheduleSync, 80),
+    targetWindow.setTimeout(scheduleSync, 250)
+  );
 }
 
 function shouldPlaceTimelineOutsideMediaContent() {
@@ -425,18 +438,25 @@ function OpenNowBar(skipSaving: boolean = false) {
         });
 
         let lastStatus: boolean | null = null;
-        ActiveHeartMaid.Give(
-          Scheduler.Interval(() => {
-            const IsLiked = SpotifyPlayer.IsLiked();
-            if (IsLiked === lastStatus) return;
-            lastStatus = IsLiked;
-            if (IsLiked) {
-              HeartElement.classList.add("Filled");
-            } else {
-              HeartElement.classList.remove("Filled");
-            }
-          }, 50)
-        );
+        const syncLiked = () => {
+          const IsLiked = SpotifyPlayer.IsLiked();
+          if (IsLiked === lastStatus) return;
+          lastStatus = IsLiked;
+          HeartElement.classList.toggle("Filled", IsLiked);
+        };
+        syncLiked();
+        ActiveHeartMaid.Give(Global.Event.listen("playback:songchange", syncLiked));
+        try {
+          const events = (Spicetify.Platform as any)?.LibraryAPI?.getEvents?.();
+          if (events?.addListener) {
+            const onUpdate = () => syncLiked();
+            events.addListener("update_item", onUpdate);
+            ActiveHeartMaid.Give(() => events.removeListener?.("update_item", onUpdate));
+          }
+        } catch {
+          // LibraryAPI event bus unavailable; the 2s backstop covers it.
+        }
+        ActiveHeartMaid.Give(Scheduler.Interval(syncLiked, 2000));
 
         AppendQueue.push(HeartElement);
       }
@@ -729,14 +749,17 @@ function OpenNowBar(skipSaving: boolean = false) {
           SetControlsDragLock(true);
 
           // Add the event listeners for drag movement and end
-          timelineDocument.addEventListener("mousemove", handleDragMove);
-          timelineDocument.addEventListener("touchmove", handleDragMove, { passive: false });
-          timelineDocument.addEventListener("mouseup", handleDragEnd);
-          timelineDocument.addEventListener("touchend", handleDragEnd);
-          timelineDocument.addEventListener("pointermove", handleDragMove);
-          timelineDocument.addEventListener("pointerup", handleDragEnd);
-          timelineDocument.addEventListener("touchcancel", handleDragCancel);
-          timelineDocument.addEventListener("pointercancel", handleDragCancel);
+          if ("PointerEvent" in timelineWindow) {
+            timelineDocument.addEventListener("pointermove", handleDragMove);
+            timelineDocument.addEventListener("pointerup", handleDragEnd);
+            timelineDocument.addEventListener("pointercancel", handleDragCancel);
+          } else {
+            timelineDocument.addEventListener("mousemove", handleDragMove);
+            timelineDocument.addEventListener("touchmove", handleDragMove, { passive: false });
+            timelineDocument.addEventListener("mouseup", handleDragEnd);
+            timelineDocument.addEventListener("touchend", handleDragEnd);
+            timelineDocument.addEventListener("touchcancel", handleDragCancel);
+          }
           timelineWindow.addEventListener("blur", handleDragCancel);
 
           // Emit event that dragging has started
@@ -901,7 +924,8 @@ function OpenNowBar(skipSaving: boolean = false) {
         // Run initial update
         updateTimelineState();
         const timelineUpdateInterval = timelineWindow.setInterval(() => {
-          if (!isDragging) updateTimelineState(getNowBarPlayerPosition());
+          if (isDragging || timelineWindow.document.hidden) return;
+          updateTimelineState(getNowBarPlayerPosition());
         }, 250);
         ActiveSongProgressBarInstance_Map.set("updateTimelineState_Function", updateTimelineState);
 
@@ -1226,7 +1250,9 @@ function OpenNowBar(skipSaving: boolean = false) {
       }
 
       ActiveSetupSongProgressBarInstance = SetupSongProgressBar();
-      if (ActiveSetupSongProgressBarInstance) {
+      CleanupMetadataMarquee();
+
+  if (ActiveSetupSongProgressBarInstance) {
         ActiveSetupSongProgressBarInstance.Apply();
       }
 
@@ -1394,6 +1420,8 @@ function CleanUpActiveComponents() {
     // // console.log("Cleaned up PlaybackControls instance");
   }
 
+  CleanupMetadataMarquee();
+
   if (ActiveSetupSongProgressBarInstance) {
     ActiveSetupSongProgressBarInstance?.CleanUp();
     ActiveSetupSongProgressBarInstance = null;
@@ -1558,7 +1586,13 @@ function observeMusicVideoNowBar() {
   const page = PageContainer;
   if (!page) return;
   observedMusicVideo = !!page.querySelector("#spicy-themes-mv")?.firstElementChild;
-  musicVideoObserver = new MutationObserver(() => {
+  musicVideoObserver = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const target = record.target as Element | null;
+      if (target?.closest?.(".LyricsContainer, .NowBar") && target.id !== "spicy-themes-mv") return false;
+      return true;
+    });
+    if (!relevant) return;
     const live = !!page.querySelector("#spicy-themes-mv")?.firstElementChild;
     if (live === observedMusicVideo) return;
     observedMusicVideo = live;
@@ -1571,7 +1605,11 @@ Global.Event.listen("page:open", () => {
   observeMusicVideoNowBar();
   SyncAutoNowBar();
 });
-Global.Event.listen("page:destroy", () => musicVideoObserver?.disconnect());
+Global.Event.listen("page:destroy", () => {
+  musicVideoObserver?.disconnect();
+  musicVideoObserver = null;
+  CleanupMetadataMarquee();
+});
 Global.Event.listen("playback:songchange", () => SyncAutoNowBar());
 Global.Event.listen("motion-artwork:verdict", () => SyncAutoNowBar());
 // Fired when Canvas, motion artwork, or a live Spicy Themes music video changes.

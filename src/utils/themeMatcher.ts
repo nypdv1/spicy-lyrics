@@ -85,8 +85,11 @@ export function watchMarketplaceUserCss(): () => void {
     }
   };
 
+  // The element is a direct child of body (see getMarketplaceUserCssEl), and its
+  // text has its own observer, so body's own children are all this needs to
+  // watch. Watching the whole subtree ran a query on every DOM change in the app.
   const bodyObserver = new MutationObserver(sync);
-  bodyObserver.observe(document.body, { childList: true, subtree: true });
+  bodyObserver.observe(document.body, { childList: true });
 
   // Initial sync (handles already-present element)
   sync();

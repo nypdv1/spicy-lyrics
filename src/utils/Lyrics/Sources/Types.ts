@@ -29,6 +29,8 @@ export type TimedWordLine = {
 export type ExternalLyricsResult = {
   lyrics: any;
   status: number;
+  /** The client check's verdict on the /query response, when one was issued. */
+  clientValidationState?: number;
 };
 
 export type SpicyLyricsCreditSource = {

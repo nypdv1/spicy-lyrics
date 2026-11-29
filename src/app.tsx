@@ -12,6 +12,7 @@ import "./css/Lyrics/RefinedCredits.css";
 import "./css/Lyrics/ScrollToActive.css";
 import "./css/Loaders/LoaderContainer.css";
 import "./css/Loaders/LyricsSkeleton.css";
+import "./css/Loaders/ClientCheck.css";
 import "./css/font-pack/font-pack.css";
 // The selectable upstream panel uses its own class namespace, so it cannot inherit
 // the fork's classic settings rules when both layouts are bundled.
@@ -27,6 +28,7 @@ import { isExperimentEnabled } from "./utils/experiments.ts";
 import "./components/DynamicBG/CanvasImmersive.ts";
 import "./components/DynamicBG/AnimatedArtwork.ts";
 import "./components/DynamicBG/PopupCanvas.ts";
+import "./components/DynamicBG/PopupLyricsBg.ts";
 import "./components/DynamicBG/NpvCanvasBackground.ts";
 import {
   $alwaysShowInFullscreen,
@@ -88,6 +90,8 @@ import { $fromVersion, $lastFetchedUri, $previousVersion } from "./utils/uiState
 import { needsMigration, showMigrationModal } from "./utils/migration/DataMigration.tsx";
 import { OpenBuildChannelPanel } from "./utils/openBuildChannelPanel.tsx";
 import "./css/settings-panel.css";
+import "./css/debug-overlay.css";
+import "./utils/DebugOverlay.ts";
 import "./components/ReactComponents/LyricsManager/styles.css";
 import "./css/polyfills/generic-modal-polyfill.css";
 import "./css/NoticeDialog.css";
@@ -121,6 +125,7 @@ import { toCssFontFamily } from "./utils/cssFontFamily.ts";
 import { SyncCustomFontSize } from "./utils/customFontSize.ts";
 import { loadCoollabsFont } from "./utils/coollabsFonts.ts";
 import { initSession } from "./utils/SessionManager/index.ts";
+import { ClientCheckNudge } from "./utils/ClientCheck/index.ts";
 import { CheckForUpdates } from "./utils/version/CheckForUpdates.tsx";
 import { jitter } from "./utils/jitter.ts";
 import { StartExperimentOverridesSync } from "./utils/experiments.ts";
@@ -307,6 +312,7 @@ async function main() {
 
   $fromVersion.set(spicyLyricsVersion);
   void initSession();
+  ClientCheckNudge();
   StartExperimentOverridesSync();
 
   LoadFonts();
@@ -999,7 +1005,12 @@ async function main() {
       // Initial check (covers late observer start scenarios).
       checkCinemaViewAndMaybeCleanup(topContainer);
 
-      cinemaViewObserver = new MutationObserver(() => {
+      cinemaViewObserver = new MutationObserver((records) => {
+        // A batch made entirely inside the lyrics page (rows mounting as it
+        // scrolls) can't add or remove Spotify's cinema root, so it skips the
+        // query over the whole top container.
+        const lyricsPage = document.getElementById("SpicyLyricsPage");
+        if (lyricsPage && records.every((record) => record.target !== lyricsPage && lyricsPage.contains(record.target))) return;
         if (!topContainer.isConnected) {
           cinemaViewObserver?.disconnect();
           cinemaViewObserver = null;

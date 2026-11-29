@@ -37,6 +37,7 @@ import {
 } from "../Lyrics/LyricsVirtualizer.ts";
 import { IsScrollbarDragging } from "./Simplebar/ScrollSimplebar.ts";
 import { IsBGLine, PickScrollLineIndex } from "./ScrollTarget.ts";
+import { isExperimentEnabled } from "../experiments.ts";
 
 // Define intersection types that include _LineIndex
 type LyricsLineWithIndex = LyricsLine & { _LineIndex: number };
@@ -365,6 +366,9 @@ function handleUserScroll(ScrollSimplebar: any | null) {
 // Initialization function for scroll events and observers
 export function InitializeScrollEvents(ScrollSimplebar: any) {
   if (!$lyricsContainerExists.get()) return;
+  // The handlers from a previous call, so a second call on the same element
+  // removes those rather than the new ones it never added.
+  const previous = { wheel: wheelHandler, touchmove: touchMoveHandler, scroll: scrollHandler };
   // --- NEW: Store instance and define handlers ---
   currentSimpleBarInstance = ScrollSimplebar;
   wheelHandler = () => handleUserScroll(currentSimpleBarInstance);
@@ -389,12 +393,14 @@ export function InitializeScrollEvents(ScrollSimplebar: any) {
   if (scrollElement && wheelHandler && touchMoveHandler && scrollHandler) {
     // Check handlers exist
     // Remove potential old listeners first (optional, but safer if called multiple times)
-    scrollElement.removeEventListener("wheel", wheelHandler);
-    scrollElement.removeEventListener("touchmove", touchMoveHandler);
-    scrollElement.removeEventListener("scroll", scrollHandler);
-    // Add new listeners
-    scrollElement.addEventListener("wheel", wheelHandler);
-    scrollElement.addEventListener("touchmove", touchMoveHandler);
+    if (previous.wheel) scrollElement.removeEventListener("wheel", previous.wheel);
+    if (previous.touchmove) scrollElement.removeEventListener("touchmove", previous.touchmove);
+    if (previous.scroll) scrollElement.removeEventListener("scroll", previous.scroll);
+    // Add new listeners. None of them cancels the event, so all are passive:
+    // a blocking wheel listener makes Chromium hold each scroll until the
+    // main thread has run it.
+    scrollElement.addEventListener("wheel", wheelHandler, { passive: true });
+    scrollElement.addEventListener("touchmove", touchMoveHandler, { passive: true });
     scrollElement.addEventListener("scroll", scrollHandler, { passive: true });
   }
 }
@@ -474,7 +480,11 @@ const GetScrollLine = (Lines: LyricsLine[] | LyricsSyllable[], ProcessedPosition
     if (lvIndex === null) return null;
     return { ...Lines[lvIndex], _LineIndex: lvIndex } as EnhancedLyricsItem;
   }
-  const index = PickScrollLineIndex(Lines, ProcessedPosition);
+  const index = PickScrollLineIndex(
+    Lines,
+    ProcessedPosition,
+    isExperimentEnabled("nextLineTakesOver")
+  );
   if (index === null) return null;
   return { ...Lines[index], _LineIndex: index } as EnhancedLyricsItem;
 };

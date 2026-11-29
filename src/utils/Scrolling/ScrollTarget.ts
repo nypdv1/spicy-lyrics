@@ -46,8 +46,16 @@ const GetLookaheadLine = (Lines: ScrollLine[], leadIdx: number) => {
   return null;
 };
 
-/** The index of the line to scroll to at `position`, or null when no line is active. */
-export const PickScrollLineIndex = (Lines: ScrollLine[], position: number): number | null => {
+/**
+ * The index of the line to scroll to at `position`, or null when no line is
+ * active. With `newestWins` the most recently started active lead wins at once,
+ * even while an earlier line or its background vocals are still singing.
+ */
+export const PickScrollLineIndex = (
+  Lines: ScrollLine[],
+  position: number,
+  newestWins = false
+): number | null => {
   // 1) gather the indices of all active lines. This runs every animation frame,
   // so we keep indices rather than materialising a copy of each active line.
   const activeIndices: number[] = [];
@@ -85,6 +93,9 @@ export const PickScrollLineIndex = (Lines: ScrollLine[], position: number): numb
     if (IsBGLine(Lines[index]) && lead < frontLead) continue;
     if (activeLeads[activeLeads.length - 1] !== lead) activeLeads.push(lead);
   }
+
+  // Next Line Takes Over: the newest started lead wins as soon as it starts.
+  if (newestWins) return activeLeads[activeLeads.length - 1];
 
   // The highest active line keeps the anchor as long as it (and its background
   // lines) finish before the line PIN_LOOKAHEAD real lines further down starts

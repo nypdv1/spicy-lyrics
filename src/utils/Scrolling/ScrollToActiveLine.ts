@@ -656,7 +656,18 @@ function ReleaseStaticScroll() {
   clearLyricsScrollFraction();
 }
 
+// Held while something hanging off the lyrics is being read (the Load Stats card), so the
+// list doesn't scroll it away. Releasing it glides back to the line being sung.
+let autoScrollHeld = false;
+
+export function HoldAutoScroll(held: boolean) {
+  if (autoScrollHeld === held) return;
+  autoScrollHeld = held;
+  if (!held) QueueSmoothForceScroll();
+}
+
 export function ScrollToActiveLine(ScrollSimplebar: any) {
+  if (autoScrollHeld) return;
   if (PageContainer?.classList.contains("SpaceGravityMode")) {
     cleanupScrollButtonObserver();
     hideScrollToActiveButton();

@@ -23,6 +23,7 @@ import { ClearLyricsContentArrays, isRomanized, LyricsObject, setRomanizedStatus
 import { HideLoaderContainer, PaintLyricsLoader, ShowQueueLoader } from "../LyricsLoader.ts";
 import { PageContainer } from "../../../components/Pages/PageView.ts";
 import { CleanUpIsByCommunity } from "../Applyer/Credits/ApplyIsByCommunity.tsx";
+import { CleanUpLoadStats } from "../Applyer/Credits/LoadStats.ts";
 import { SpotifyPlayer } from "../../../components/Global/SpotifyPlayer.ts";
 import { ApplyMemeFormat, NormalizeLyricsCommaSpacing } from "../ProcessLyrics.ts";
 import Defaults from "../../../components/Global/Defaults.ts";
@@ -330,6 +331,7 @@ export default async function ApplyLyrics(lyricsContent: [object | string, numbe
   ClearScrollSimplebar();
   ClearLyricsPageContainer();
   CleanUpIsByCommunity();
+  CleanUpLoadStats();
 
   if (isNotice) {
     $currentLyricsType.set("None");

@@ -504,6 +504,11 @@ async function requestProviders(
     if (typeof raw?.clientValidationState === "number") {
       final.clientValidationState = raw.clientValidationState;
     }
+    if (raw?.queryStats) {
+      final.queryStats = raw.queryStats;
+      final.checkMs = raw.checkMs;
+      final.checkHeldMs = raw.checkHeldMs;
+    }
   }
   // A queue only blocks presentation when no enabled provider has usable lyrics.
   return final;

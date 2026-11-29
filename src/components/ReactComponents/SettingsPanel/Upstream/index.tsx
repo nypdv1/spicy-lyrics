@@ -28,6 +28,7 @@ import { playbackSection } from "./PlaybackSection.tsx";
 import { PresetsPane, presetsSection } from "./PresetsSection.tsx";
 import { ReviewerPane, reviewerSection } from "./ReviewerSection.tsx";
 import { sourcesSection } from "./SourcesSection.tsx";
+import { winterSection } from "../../../DynamicBG/Seasonal/WinterSnowSettings.tsx";
 
 const aboutSection: SectionDef = {
   id: "about",
@@ -43,6 +44,7 @@ const SECTIONS: SectionDef[] = [
   playbackSection,
   interfaceSection,
   appearanceSection,
+  winterSection,
   experimentsSection,
   advancedSection,
   presetsSection,
@@ -51,7 +53,9 @@ const SECTIONS: SectionDef[] = [
   aboutSection,
 ];
 
-const sectionById = (id: SectionId) => SECTIONS.find((s) => s.id === id) ?? SECTIONS[0];
+const shownSections = () => SECTIONS.filter((s) => s.$shown?.get() ?? true);
+
+const sectionById = (id: SectionId) => shownSections().find((s) => s.id === id) ?? SECTIONS[0];
 
 // Reopening the panel lands on the tab it was closed on, for the rest of the session.
 let lastTab: SectionId = SECTIONS[0].id;
@@ -120,7 +124,7 @@ interface SearchHit {
 }
 
 function search(query: string): SearchHit[] {
-  return SECTIONS.flatMap((section) => {
+  return shownSections().flatMap((section) => {
     const matched = (section.groups?.() ?? []).flatMap((group) =>
       group.settings.filter((setting) => matchesSetting(query, setting))
     );
@@ -259,7 +263,7 @@ export default function SettingsPanel({ onManageAnimator }: { onManageAnimator?:
   };
 
   const onTabKeyDown = (event: React.KeyboardEvent) => {
-    const order = SECTIONS.map((s) => s.id);
+    const order = shownSections().map((s) => s.id);
     const at = order.indexOf(tab);
     const next =
       event.key === "ArrowDown"
@@ -333,9 +337,9 @@ export default function SettingsPanel({ onManageAnimator }: { onManageAnimator?:
           aria-orientation="vertical"
           onKeyDown={onTabKeyDown}
         >
-          {SECTIONS.filter((s) => !s.secondary).map(renderTab)}
+          {shownSections().filter((s) => !s.secondary).map(renderTab)}
           <div className="sl-us-tabs-divider" role="presentation" />
-          {SECTIONS.filter((s) => s.secondary).map(renderTab)}
+          {shownSections().filter((s) => s.secondary).map(renderTab)}
         </div>
       </nav>
 

@@ -1,4 +1,5 @@
 import type React from "react";
+import type { ReadableAtom } from "nanostores";
 
 /**
  * One row in the settings panel. The label and description written here are
@@ -41,6 +42,7 @@ export type SectionId =
   | "playback"
   | "interface"
   | "appearance"
+  | "winter"
   | "experiments"
   | "advanced"
   | "presets"
@@ -56,6 +58,7 @@ export interface SectionDef {
   secondary?: boolean;
   /** Short line under the pane title. */
   intro?: string;
+  $shown?: ReadableAtom<boolean>;
   /** Called on every render, so dynamic lists (experiments) stay current. */
   groups?: () => GroupDef[];
   /** Shown when `groups` comes back empty. */

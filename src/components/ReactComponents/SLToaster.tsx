@@ -7,10 +7,19 @@ import { $experiment } from "../../utils/experiments.ts";
 
 const toasterLogger = new Logger("Toaster");
 
+let markReady: () => void = () => {};
+/** Resolves once the toaster has mounted. Sonner drops toasts sent before that. */
+export const ToasterReady = new Promise<void>((resolve) => {
+  markReady = resolve;
+});
+
 export default function SLToaster() {
   const [nowPlayingBarHeight, setNowPlayingBarHeight] = useState(0);
   const isGlobalNav = useStore($isGlobalNav);
   const newDesign = useStore($experiment("newSettingsDesign"));
+
+  // Sonner's own subscription is a child effect, so it is already in place here.
+  useEffect(() => markReady(), []);
 
   useEffect(() => {
     // Spotify 1.3.x drops the mapped class; the wrapper is still the bar's parent.

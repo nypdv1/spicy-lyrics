@@ -16,6 +16,8 @@ import {
   IsClientCheckEnabled,
   IsClientCheckRecheck,
 } from "../ClientCheck/index.ts";
+import type { QueryStats } from "../API/Query.ts";
+import { EnsureWinterTrack } from "../../components/DynamicBG/Seasonal/WinterTracks.ts";
 import {
   normalizeLyricsSourceOrder,
   type LyricsSourceProviderId,
@@ -119,12 +121,32 @@ function attachLyricsSourceCacheMetadata(lyrics: any): any {
   };
 }
 
-/** Which stage last served lyrics, for the bug report: a cached copy is the usual suspect. */
-let lastAnswer: { uri: string; from: string } | null = null;
+/**
+ * Which stage last served lyrics, for the bug report (a cached copy is the usual suspect),
+ * and how long it took, for Load Stats. Times are performance.now().
+ */
+export type LyricsAnswer = {
+  uri: string;
+  from: "already loaded" | "Local DB" | "cache" | "API";
+  startedAt?: number;
+  /** When the lyrics were ready to render. */
+  readyAt?: number;
+  query?: QueryStats;
+  /** The lyrics answer alone, unpacked, in UTF-8 bytes. */
+  bytes?: number;
+  /** The quick check before the request: its whole wait, and the part spent waiting on the user. */
+  check?: { ms: number; heldMs: number };
+};
+let lastAnswer: LyricsAnswer | null = null;
 
 /** Where `uri`'s lyrics came from, or `null` if it hasn't been served lyrics. */
 export function GetLyricsAnsweredFrom(uri: string | undefined): string | null {
   return uri && lastAnswer?.uri === uri ? lastAnswer.from : null;
+}
+
+/** The whole answer for `uri`, timings included, or `null`. */
+export function GetLyricsAnswer(uri: string | undefined): LyricsAnswer | null {
+  return uri && lastAnswer?.uri === uri ? lastAnswer : null;
 }
 
 /** An upload made "Just once" for `uri`, read from `$currentLyricsData`. */
@@ -196,6 +218,7 @@ export default async function fetchLyrics(
     if (isCurrentTrack(uri) && !options.keepCurrentLyricsVisible) ShowLoaderContainer(uri);
     ClientCheckRemount();
     const result = await existingFetch;
+    if (result) void EnsureWinterTrack(uri);
     return isCurrentTrack(uri) ? result : null;
   }
 
@@ -203,6 +226,8 @@ export default async function fetchLyrics(
   inFlightLyricsFetches.set(fetchKey, promise);
   try {
     const result = await promise;
+    // Lyrics from the API carried the winter question already; anything else asks it alone.
+    if (result) void EnsureWinterTrack(uri);
     return isCurrentTrack(uri) ? result : null;
   } finally {
     if (inFlightLyricsFetches.get(fetchKey) === promise) {
@@ -298,7 +323,7 @@ async function fetchLyricsInternal(
             typeof lyricsData.uploadedTTML === "string" &&
             !JapaneseRomajiIsCurrent(lyricsData)
           ) {
-            const reparsed = (await ParseTTML(lyricsData.uploadedTTML))?.Result;
+            const reparsed = ParseTTML(lyricsData.uploadedTTML);
             if (reparsed) {
               const refreshed = {
                 ...reparsed,
@@ -389,6 +414,7 @@ async function fetchLyricsInternal(
 
   try {
     if (!isCurrentTrack(uri) || !(await backOffIfSwitchingFast()) || !isCurrentTrack(uri)) return null;
+    const providersStartedAt = performance.now();
     const providerResult = await fetchLyricsFromProviders(
       uri,
       sourceOrder,
@@ -435,7 +461,18 @@ async function fetchLyricsInternal(
       }
     }
 
-    lastAnswer = { uri, from: "lyrics sources" };
+    lastAnswer = {
+      uri,
+      from: "API",
+      startedAt: providersStartedAt,
+      readyAt: performance.now(),
+      query: providerResult.queryStats,
+      bytes: new TextEncoder().encode(JSON.stringify(lyricsWithId)).length,
+      check:
+        providerResult.checkMs !== undefined
+          ? { ms: providerResult.checkMs, heldMs: providerResult.checkHeldMs ?? 0 }
+          : undefined,
+    };
     await presentLyrics(uri, lyricsWithId);
     return [{ ...lyricsWithId, fromCache: false }, 200];
   } catch (error) {

@@ -37,6 +37,12 @@ export type NoticeOptions = {
   onDismiss?: () => void;
   /** A box the dialog grows out of, like the toast that opened it. */
   origin?: DOMRect | null;
+  /**
+   * False when dismissing is a real decision: only the secondary button dismisses,
+   * a backdrop click does nothing, and Escape goes to `onEscape` instead.
+   */
+  dismissible?: boolean;
+  onEscape?: () => void;
 };
 
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
@@ -50,7 +56,7 @@ const centerOf = (rect: DOMRect, width = rect.width) => ({
 
 let closeActive: ((immediate?: boolean) => void) | null = null;
 
-export function showNotice({ title, content, primary, extraActions, secondaryLabel, wide, onDismiss, origin }: NoticeOptions) {
+export function showNotice({ title, content, primary, extraActions, secondaryLabel, wide, onDismiss, origin, dismissible = true, onEscape }: NoticeOptions) {
   closeActive?.(true);
 
   const host = document.createElement("div");
@@ -97,11 +103,12 @@ export function showNotice({ title, content, primary, extraActions, secondaryLab
       // Keeps Spotify's own Escape shortcut from also firing.
       event.preventDefault();
       event.stopImmediatePropagation();
-      dismiss();
+      if (dismissible) dismiss();
+      else onEscape?.();
       return;
     }
     if (event.key !== "Tab") return;
-    const focusable = [...overlay.querySelectorAll<HTMLElement>("a[href], button")];
+    const focusable = [...overlay.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex="0"]')];
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     const current = document.activeElement as HTMLElement;
@@ -126,7 +133,7 @@ export function showNotice({ title, content, primary, extraActions, secondaryLab
         className="sl-notice-overlay"
         onPointerDown={(event) => (pressedBackdrop = event.target === event.currentTarget)}
         onClick={(event) => {
-          if (pressedBackdrop && event.target === event.currentTarget) dismiss();
+          if (dismissible && pressedBackdrop && event.target === event.currentTarget) dismiss();
         }}
       >
         <div className={wide ? "sl-notice sl-notice--wide" : "sl-notice"} role="dialog" aria-modal="true" aria-labelledby="sl-notice-title" tabIndex={-1}>

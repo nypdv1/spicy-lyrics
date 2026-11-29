@@ -938,7 +938,7 @@ const pruneAudioAnalysisCache = (activeTrackUri: string) => {
   }
 };
 
-const getAudioAnalysisForTrack = async (uri: string): Promise<AudioAnalysisData | null> => {
+export const getAudioAnalysisForTrack = async (uri: string): Promise<AudioAnalysisData | null> => {
   if (audioAnalysisCache.has(uri)) {
     return audioAnalysisCache.get(uri)!;
   }

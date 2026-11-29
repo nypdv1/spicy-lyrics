@@ -1,10 +1,6 @@
-import parseTTMLToLyrics from "../ParseTTML";
+import { parseTTML, type ParsedTTMLLyrics } from "../ttml/parser";
 
-export async function ParseTTML(ttml: string): Promise<any | null> {
-  try {
-    return { Result: parseTTMLToLyrics(ttml) };
-  } catch (error) {
-    console.error("Error parsing TTML:", error);
-    return null;
-  }
+export function ParseTTML(ttml: unknown): ParsedTTMLLyrics | null {
+  if (typeof ttml !== "string") return null;
+  return parseTTML(ttml);
 }

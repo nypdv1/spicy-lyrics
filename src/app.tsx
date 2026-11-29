@@ -6,6 +6,8 @@ import "./css/default.scss";
 import "./css/Simplebar.css";
 import "./css/ContentBox.css";
 import "./css/DynamicBG/spicy-dynamic-bg.css";
+import "./css/DynamicBG/WinterSnow.css";
+import "./css/DynamicBG/WinterPage.css";
 import "./css/Lyrics/main.css";
 import "./css/Lyrics/Mixed.css";
 import "./css/Lyrics/RefinedCredits.css";
@@ -13,6 +15,7 @@ import "./css/Lyrics/ScrollToActive.css";
 import "./css/Loaders/LoaderContainer.css";
 import "./css/Loaders/LyricsSkeleton.css";
 import "./css/Loaders/ClientCheck.css";
+import "./css/Lyrics/LoadStats.css";
 import "./css/font-pack/font-pack.css";
 // The selectable upstream panel uses its own class namespace, so it cannot inherit
 // the fork's classic settings rules when both layouts are bundled.
@@ -30,6 +33,8 @@ import "./components/DynamicBG/AnimatedArtwork.ts";
 import "./components/DynamicBG/PopupCanvas.ts";
 import "./components/DynamicBG/PopupLyricsBg.ts";
 import "./components/DynamicBG/NpvCanvasBackground.ts";
+import "./components/DynamicBG/Seasonal/WinterSnow.ts";
+import "./components/DynamicBG/Seasonal/WinterPage.ts";
 import {
   $alwaysShowInFullscreen,
   $animateFullscreenClose,
@@ -126,6 +131,8 @@ import { SyncCustomFontSize } from "./utils/customFontSize.ts";
 import { loadCoollabsFont } from "./utils/coollabsFonts.ts";
 import { initSession } from "./utils/SessionManager/index.ts";
 import { ClientCheckNudge } from "./utils/ClientCheck/index.ts";
+import { RunLegalGate } from "./components/ReactComponents/Legal/LegalGate.tsx";
+import "./css/Legal.css";
 import { CheckForUpdates } from "./utils/version/CheckForUpdates.tsx";
 import { jitter } from "./utils/jitter.ts";
 import { StartExperimentOverridesSync } from "./utils/experiments.ts";
@@ -311,6 +318,11 @@ async function main() {
   }
 
   $fromVersion.set(spicyLyricsVersion);
+
+  // Nothing below may reach /bp/init or /query until the current Terms and
+  // Privacy Policy are approved.
+  if (!(await RunLegalGate())) return;
+
   void initSession();
   ClientCheckNudge();
   StartExperimentOverridesSync();

@@ -59,6 +59,7 @@ import Logger from "../../../Logger.ts";
 const syllableLogger = new Logger("Syllable Lyrics");
 import { ApplyLyricsProvider } from "../Credits/ApplyProvider.ts";
 import { CreateLyricsFooter, PlaceLyricsFooter } from "../Credits/CreateLyricsFooter.ts";
+import { ApplyLoadStats } from "../Credits/LoadStats.ts";
 import Defaults from "../../../../components/Global/Defaults.ts";
 import { SpotifyPlayer } from "../../../../components/Global/SpotifyPlayer.ts";
 
@@ -1281,6 +1282,7 @@ export function ApplySyllableLyrics(
   ApplyLyricsProvider(data, footer);
   ApplyExperimentalWordSyncNotice(data, footer);
   ApplyIsByCommunity(data, footer);
+  ApplyLoadStats(data, footer);
 
   if (LyricsContainerParent) {
     LyricsContainerInstance.Append(LyricsContainerParent);

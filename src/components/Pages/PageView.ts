@@ -96,6 +96,7 @@ import { WatchDockCredits } from "../../utils/Lyrics/Applyer/Credits/DockCredits
 import { IsExternalCinemaLyrics, CloseExternalCinemaLyrics } from "../Utils/ExternalCinemaLyrics.ts";
 import { NPVCardOwnsPage, DeRenderNPVCard } from "../Utils/NPVLyrics.ts";
 import { CleanUpIsByCommunity } from "../../utils/Lyrics/Applyer/Credits/ApplyIsByCommunity.tsx";
+import { CleanUpLoadStats } from "../../utils/Lyrics/Applyer/Credits/LoadStats.ts";
 import { OpenLyricsDBPanel } from "../../utils/openLyricsDBPanel.tsx";
 import { openSettingsPanel } from "../../utils/settings.ts";
 import Logger from "../../utils/Logger.ts";
@@ -609,6 +610,7 @@ async function DestroyPage() {
   $lyricsRendererPaused.set(false);
   DestroyAllLyricsContainers();
   CleanUpIsByCommunity();
+  CleanUpLoadStats();
 
   const legacyPage = document.querySelector<HTMLElement>(
     ":is(.Root__main-view, :where(#main-view)) .main-view-container .os-host"
@@ -640,6 +642,7 @@ Global.Event.listen("lyrics:not-apply", () => {
   CleanupScrollEvents();
   LyricsApplied = false;
   CleanUpIsByCommunity();
+  CleanUpLoadStats();
 });
 
 Global.Event.listen("lyrics:apply", ({ Type }: { Type: string }) => {

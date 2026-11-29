@@ -7,24 +7,33 @@ import { tryGetSongWriters } from "./Shared.ts";
 import type { ExternalLyricsResult } from "./Types.ts";
 import Logger from "../../Logger.ts";
 import {
+  ClientCheckHeldMs,
   IsClientCheckEnabled,
   NoteClientCheckCleared,
   NoteClientCheckDenied,
   WaitForClientCheck,
 } from "../../ClientCheck/index.ts";
+import { GetWinterTrackQuery, TakeWinterTrack } from "../../../components/DynamicBG/Seasonal/WinterTracks.ts";
 
 const spicyLyricsPacker = new SLObjPack();
 const spicyLogger = new Logger("Spicy Provider");
 
 export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyricsResult | null> {
   try {
+    let lastStats: import("../../API/Query.ts").QueryStats | undefined;
+    let lastCheck: { ms: number; heldMs: number } | undefined;
     const queryLyrics = async (token: string) => {
       // The check gates the community tier: without a valid pass the backend
       // withholds "spl" lyrics and answers with the downgraded copy instead.
       // Waiting here (up to silentWaitMs) lets a user's first fetch after the
       // gate turned on still arrive validated. A track no longer playing counts
       // as stale so the check card never stays up for a background pass.
+      const checkFrom = performance.now();
       const checkHeaders = await WaitForClientCheck(() => SpotifyPlayer.GetId() !== trackId);
+      const startedAt = performance.now();
+      lastCheck = { ms: startedAt - checkFrom, heldMs: ClientCheckHeldMs(checkFrom, startedAt) };
+      // Rides along at index 1; lyrics stay at 0.
+      const winterTrackQuery = await GetWinterTrackQuery(trackId);
       const queries = await Query(
         [
           {
@@ -34,6 +43,7 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
               auth: "SpicyLyrics-WebAuth",
             },
           },
+          ...(winterTrackQuery ? [winterTrackQuery] : []),
         ],
         {
           "SpicyLyrics-WebAuth": `Bearer ${token}`,
@@ -44,6 +54,9 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
         { probe: true }
       );
       const result = queries.get("0");
+      // Taken before the lyrics answer is looked at, so a 404 or a queued answer still keeps it.
+      if (winterTrackQuery) TakeWinterTrack(trackId, queries.get("1"));
+      if (result) lastStats = queries.stats;
       if (result) {
         const uri = `spotify:track:${trackId}`;
         if (IsClientCheckEnabled() && result.clientValidationState === 0) {
@@ -94,6 +107,9 @@ export async function fetchSpicyLyricsRaw(trackId: string): Promise<ExternalLyri
       },
       status: 200,
       clientValidationState: lyricsQuery.clientValidationState,
+      queryStats: lastStats,
+      checkMs: lastCheck?.ms,
+      checkHeldMs: lastCheck?.heldMs,
     };
   } catch (error) {
     console.error("Failed to fetch lyrics from Spicy Lyrics provider:", error);

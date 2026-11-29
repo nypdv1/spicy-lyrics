@@ -31,6 +31,11 @@ export type ExternalLyricsResult = {
   status: number;
   /** The client check's verdict on the /query response, when one was issued. */
   clientValidationState?: number;
+  /** Transport timing for the lyrics query, for Load Stats. */
+  queryStats?: import("../../API/Query.ts").QueryStats;
+  /** How long the client check held the query, and how much of that was on the user. */
+  checkMs?: number;
+  checkHeldMs?: number;
 };
 
 export type SpicyLyricsCreditSource = {

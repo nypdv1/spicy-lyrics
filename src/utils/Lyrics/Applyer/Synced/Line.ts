@@ -29,6 +29,7 @@ import { AppendLineRomanization, RomanizeUnderLine } from "../Utils/RomanizedRow
 import { EmitApply, EmitNotApplyed } from "../OnApply.ts";
 import { ApplyLyricsProvider } from "../Credits/ApplyProvider.ts";
 import { CreateLyricsFooter } from "../Credits/CreateLyricsFooter.ts";
+import { ApplyLoadStats } from "../Credits/LoadStats.ts";
 import Defaults from "../../../../components/Global/Defaults.ts";
 import { StripZeroWidth } from "../Utils/StripZeroWidth.ts";
 import Logger from "../../../Logger.ts";
@@ -346,6 +347,7 @@ export function ApplyLineLyrics(
   ApplyLyricsProvider(data, footer);
   ApplyExperimentalWordSyncNotice(data, footer);
   ApplyIsByCommunity(data, footer);
+  ApplyLoadStats(data, footer);
 
   if (LyricsContainerParent) {
     LyricsContainerInstance.Append(LyricsContainerParent);

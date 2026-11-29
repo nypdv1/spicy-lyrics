@@ -28,7 +28,16 @@ export type QueryObject = {
   result: QueryObjectResult;
 };
 
+export type QueryStats = {
+  sentAt: number;
+  headersAt: number;
+  doneAt: number;
+  edge: string | null;
+  region: string | null;
+};
+
 export interface QueryResultGetter {
+  stats: QueryStats;
   get(operationId: string): QueryObjectResult | undefined;
 }
 
@@ -112,6 +121,7 @@ export async function Query(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), getRemoteConfig().query.requestTimeoutMs);
 
+  const sentAt = performance.now();
   try {
     let res: Response;
     try {
@@ -140,6 +150,7 @@ export async function Query(
       throw new QueryNetworkError(error);
     }
 
+    const headersAt = performance.now();
     queryLogger.info("Received response", { status: res.status });
 
     if (IsTripStatus(res.status)) {
@@ -157,12 +168,14 @@ export async function Query(
       throw new QueryHttpError(res.status);
     }
 
+    let doneAt = 0;
     let data: any;
     try {
       // Still under the same deadline: headers can arrive promptly and the body
       // then stall. The lease is already settled — headers really did prove the
       // origin reachable — so this only decides which error the caller sees.
       data = await res.json();
+      doneAt = performance.now();
     } catch (error) {
       if (controller.signal.aborted) throw new QueryNetworkError(error);
       throw error;
@@ -177,6 +190,13 @@ export async function Query(
     }
 
     return {
+      stats: {
+        sentAt,
+        headersAt,
+        doneAt,
+        edge: res.headers.get("bproxy-status"),
+        region: res.headers.get("bproxy-route-region"),
+      },
       get(operationId: string): QueryObjectResult | undefined {
         queryLogger.debug("Attempting to retrieve query result for operationId", operationId);
         const result = results.get(operationId);

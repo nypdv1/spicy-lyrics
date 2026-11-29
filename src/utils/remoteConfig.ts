@@ -149,9 +149,36 @@ export const DEFAULT_REMOTE_CONFIG = {
     failBackoffMaxMs: 1800000,
     skipCooldownMs: 1800000,
   },
+  // Load Stats: where each server named in bproxy-route-region is. Served only, so none here.
+  loadStats: {
+    servers: {} as Record<string, ServerPlace>,
+    // An API request at or under this many ms gets the bolt.
+    fastMs: 150,
+  },
+  legal: {
+    // The `legal` lookup (where the documents live) and each document download.
+    lookupTimeoutMs: 5000,
+    // Short: every load waits on it, and a hung mirror only delays the next one.
+    docTimeoutMs: 4000,
+    // First run with the documents unreachable: retry after this, doubling up to the max.
+    retryBaseMs: 10000,
+    retryMaxMs: 300000,
+  },
+  pebbles: {
+    // The Winter tab, its snow and frost, and the `pebbles` query sent next to lyrics
+    // requests. Off hides all of it; on shows it, and it runs unless the user turns it off.
+    // Turn on only once the API serves `pebbles`: one without it refuses the whole
+    // request, lyrics included.
+    enabled: false,
+    // How long a track's answer is kept before its next uncached lyrics request asks again.
+    cacheDays: 3,
+  },
 };
 
 export type RemoteConfig = typeof DEFAULT_REMOTE_CONFIG;
+
+/** One server's place, e.g. { region: "Košice", country: "Slovakia", continent: "Europe" }. */
+export type ServerPlace = { region?: string; country?: string; continent?: string };
 
 /**
  * The served values are trusted: there are no policy bounds, so the server can
@@ -204,6 +231,20 @@ function sanitizeList(value: unknown, nonEmpty: boolean): number[] | undefined {
   return out;
 }
 
+/** A record of string records (loadStats.servers). Entries that aren't objects, and fields that aren't strings, are dropped. */
+function sanitizeRecords(value: unknown): Record<string, Record<string, string>> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  // fromEntries defines own properties, so a "__proto__" key can't reach the prototype.
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, entry]) => isPlainObject(entry))
+      .map(([name, entry]) => [
+        name,
+        Object.fromEntries(Object.entries(entry as Record<string, unknown>).filter(([, field]) => typeof field === "string")),
+      ])
+  ) as Record<string, Record<string, string>>;
+}
+
 const show = (value: unknown): string => JSON.stringify(value) ?? String(value);
 
 /**
@@ -236,10 +277,12 @@ export function sanitizeRemoteConfig(data: unknown, issues?: string[]): RemoteCo
       const raw = incoming[key];
       const value = Array.isArray(fallback)
         ? sanitizeList(raw, NON_EMPTY_LISTS.has(`${group}.${key}`))
-        : typeof fallback === "boolean"
-          ? (typeof raw === "boolean" ? raw : undefined)
-          : sanitizeNumber(raw);
-      out[key] = value ?? (Array.isArray(fallback) ? [...fallback] : fallback);
+        : isPlainObject(fallback)
+          ? sanitizeRecords(raw)
+          : typeof fallback === "boolean"
+            ? (typeof raw === "boolean" ? raw : undefined)
+            : sanitizeNumber(raw);
+      out[key] = value ?? (Array.isArray(fallback) ? [...fallback] : isPlainObject(fallback) ? { ...fallback } : fallback);
 
       if (!isPlainObject(source[group])) continue;
       if (!Object.hasOwn(incoming, key)) {
@@ -247,6 +290,10 @@ export function sanitizeRemoteConfig(data: unknown, issues?: string[]): RemoteCo
       } else if (value === undefined) {
         issues?.push(`${group}.${key}: invalid ${show(raw)}, using default ${show(fallback)}`);
       } else if (show(value) !== show(raw)) {
+        if (isPlainObject(fallback)) {
+          issues?.push(`${group}.${key}: entries or fields that aren't text were dropped`);
+          continue;
+        }
         issues?.push(`${group}.${key}: ${show(raw)} capped to ${show(value)} (setTimeout limit)`);
       }
     }

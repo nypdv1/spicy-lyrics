@@ -328,6 +328,7 @@ async function fetchLyricsInternal(
               const refreshed = {
                 ...reparsed,
                 id: lyricsData.id,
+                uri,
                 userUploaded: true,
                 temporaryUpload: true,
                 uploadedTTML: lyricsData.uploadedTTML,
@@ -356,13 +357,13 @@ async function fetchLyricsInternal(
 
   const sessionLyric = songKey ? SessionTTMLStore.get(songKey) : undefined;
   if (sessionLyric) {
-    return presentStoredLyrics(uri, { ...sessionLyric, id: trackId, fromCache: true });
+    return presentStoredLyrics(uri, { ...sessionLyric, id: trackId, uri, fromCache: true });
   }
 
   const localLyric = await LocalLyricsManager.get(uri);
   if (localLyric) {
     lastAnswer = { uri, from: "Local DB" };
-    return presentStoredLyrics(uri, { ...localLyric, id: trackId });
+    return presentStoredLyrics(uri, { ...localLyric, id: trackId, uri });
   }
 
   // Local files have no Spotify track id or ISRC, so of the sources only those that search by
@@ -391,7 +392,10 @@ async function fetchLyricsInternal(
         }
         if (isLyricsCacheCompatible(lyricsFromCache)) {
           lastAnswer = { uri, from: "cache" };
-          return await presentStoredLyrics(uri, { ...lyricsFromCache, fromCache: true });
+          // Tag the cached payload with the current uri so the saved-data and
+          // re-fetch checks (which match on uri) recognise it — older cache
+          // entries predate the uri field.
+          return await presentStoredLyrics(uri, { ...lyricsFromCache, uri, fromCache: true });
         }
         void LyricsStore.RemoveItem(trackId).catch(() => {});
       }
@@ -445,7 +449,7 @@ async function fetchLyricsInternal(
       return ["lyrics-not-found", 404];
     }
 
-    const lyricsWithId = attachLyricsSourceCacheMetadata({ ...lyrics, id: trackId });
+    const lyricsWithId = attachLyricsSourceCacheMetadata({ ...lyrics, id: trackId, uri });
     if (isCurrentTrack(uri)) $currentLyricsData.set(JSON.stringify(lyricsWithId));
 
     // Lyrics whose romanization was cut short (the Japanese dictionary still loading,

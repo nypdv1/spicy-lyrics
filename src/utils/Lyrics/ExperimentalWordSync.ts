@@ -90,7 +90,12 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function normalizeText(text: string | undefined): string {
-  return (text ?? "").replace(/\s+/g, " ").trim();
+  // Invisible characters (zero-width space, BOM, soft hyphen) survive a plain
+  // \s-normalize and end up as their own "words" with real timing shares.
+  return (text ?? "")
+    .replace(/[\u200B\uFEFF\u00AD]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function countBracketCharacters(text: string, regex: RegExp): number {
@@ -293,6 +298,67 @@ function distributeRanges(
   });
 }
 
+// The highlight ramps up over ~150-250ms, so a word starting exactly on its
+// vocal onset always reads a beat late. Estimated words start a little early.
+const WORD_START_LEAD = 0.06;
+// Below this a word never visibly lights.
+const MIN_WORD_SECONDS = 0.05;
+
+/**
+ * Text-weighted ranges placed on the singing: each share is sized by text but
+ * measured in sung seconds, so a pause in the voice lands between words instead
+ * of being highlighted through. `endOf` stops a word where singing up to its
+ * share stops (a pause's start); `startOf` begins the next one where singing
+ * past the share resumes (the pause's end). Null when the window holds too
+ * little singing to pace against — a misaligned line, not a slow one.
+ */
+function distributeRangesByCurve(
+  startTime: number,
+  endTime: number,
+  weights: number[],
+  curve: VocalCurve,
+  clipInteriorPauses = false
+): Array<{ start: number; end: number }> | null {
+  if (!weights.length) return [];
+
+  const safeStart = Number.isFinite(startTime) ? startTime : 0;
+  const safeEnd = Number.isFinite(endTime) ? Math.max(safeStart, endTime) : safeStart;
+  if (safeEnd - safeStart <= 0) return null;
+
+  const sungStart = curve.sungAt(safeStart);
+  const sungEnd = curve.sungAt(safeEnd);
+  const sungSpan = sungEnd - sungStart;
+  if (sungSpan < Math.min(0.3, (safeEnd - safeStart) * 0.2)) return null;
+
+  const totalWeight = weights.reduce((sum, weight) => sum + Math.max(1, weight), 0);
+  if (totalWeight <= 0) return null;
+
+  let consumedWeight = 0;
+  return weights.map((weight) => {
+    const s0 = sungStart + (consumedWeight / totalWeight) * sungSpan;
+    consumedWeight += Math.max(1, weight);
+    const s1 = sungStart + (consumedWeight / totalWeight) * sungSpan;
+
+    const start = clamp(curve.startOf(s0) - WORD_START_LEAD, safeStart, safeEnd);
+    let end = clamp(Math.max(curve.endOf(s1), start + MIN_WORD_SECONDS), start, safeEnd);
+
+    // A pause fully inside the share would light the word through silence —
+    // end it at the pause's start and leave the breath unlit. Only applied to
+    // words; segments legitimately span pauses.
+    if (clipInteriorPauses) {
+      for (const pause of curve.pauses) {
+        if (pause.end - pause.start < 0.1) continue;
+        if (pause.start > start + 0.02 && pause.end < end - 0.02) {
+          end = pause.start;
+          break;
+        }
+      }
+    }
+
+    return { start, end };
+  });
+}
+
 function distributeTextByWeight(text: string, baseWords: string[]): string[] {
   if (!baseWords.length) return [];
 
@@ -393,16 +459,16 @@ function buildWords(
   text: string,
   startTime: number,
   endTime: number,
-  splitConnectedCjk = true
+  splitConnectedCjk = true,
+  curve?: VocalCurve | null
 ): GeneratedWord[] {
   const wordUnits = splitWords(text, splitConnectedCjk);
   if (!wordUnits.length) return [];
 
-  const ranges = distributeRanges(
-    startTime,
-    endTime,
-    wordUnits.map((wordUnit) => getTextWeight(wordUnit.text))
-  );
+  const weights = wordUnits.map((wordUnit) => getTextWeight(wordUnit.text));
+  const ranges =
+    (curve && distributeRangesByCurve(startTime, endTime, weights, curve, true)) ??
+    distributeRanges(startTime, endTime, weights);
 
   return wordUnits.map((wordUnit, index) => ({
     Text: wordUnit.text,
@@ -435,13 +501,14 @@ function getAlignedSegmentTexts(
 function createFallbackLead(
   line: LineLyricsEntry,
   TransliteratedText?: string,
-  gibberishText?: string
+  gibberishText?: string,
+  curve?: VocalCurve | null
 ): GeneratedLine | null {
   const lineStart = Number.isFinite(line.StartTime) ? (line.StartTime as number) : 0;
   const lineEnd = Number.isFinite(line.EndTime)
     ? Math.max(lineStart, line.EndTime as number)
     : lineStart;
-  const leadWords = buildWords(line.Text, lineStart, lineEnd);
+  const leadWords = buildWords(line.Text, lineStart, lineEnd, true, curve);
 
   if (!leadWords.length) return null;
 
@@ -952,7 +1019,11 @@ function getVocalLineEnd(
 ): number {
   const expected = getBaseSpokenLineDuration(text) * SUNG_LINE_STRETCH;
   const minimumEnd = lineStart + Math.max(0.3, splitWords(text).length * 0.09);
-  const misfit = (end: number) => Math.abs(Math.log(Math.max(end - lineStart, 0.05) / expected));
+  // Score in sung time, not wall time: pauses inside the line are free, so a
+  // late end carrying its words across a breath is not penalized for the gap.
+  const sungAtStart = curve.sungAt(lineStart);
+  const misfit = (end: number) =>
+    Math.abs(Math.log(Math.max(curve.sungAt(end) - sungAtStart, 0.05) / expected));
 
   let best = estimatedEnd;
   let bestScore = misfit(estimatedEnd);
@@ -1274,17 +1345,41 @@ export function ConvertLineLyricsToExperimentalWordSync(
           EndTime: lineEnd,
         },
         line.TransliteratedText,
-        line.GibberishText
+        line.GibberishText,
+        curve
       );
       if (fallback) convertedContent.push(fallback);
       continue;
     }
 
-    const segmentRanges = distributeRanges(
-      lineStart,
-      lineEnd,
-      baseSegments.map((segment) => getTextWeight(segment.text))
-    );
+    const segmentWeights = baseSegments.map((segment) => getTextWeight(segment.text));
+    const totalSegmentWeight = segmentWeights.reduce((sum, w) => sum + w, 0) || 1;
+
+    // Lead segments split the line's window between themselves; bracketed
+    // ad-libs overlap the lead at their text position instead of pushing the
+    // words after them later.
+    const leadIndexes = baseSegments
+      .map((segment, index) => (segment.kind === "lead" ? index : -1))
+      .filter((index) => index >= 0);
+    const leadWeights = leadIndexes.map((index) => segmentWeights[index]);
+    const leadRanges =
+      (curve && distributeRangesByCurve(lineStart, lineEnd, leadWeights, curve)) ??
+      distributeRanges(lineStart, lineEnd, leadWeights);
+
+    const segmentRanges = baseSegments.map((segment, index) => {
+      const leadIndex = leadIndexes.indexOf(index);
+      if (leadIndex >= 0) {
+        return leadRanges[leadIndex] ?? { start: lineStart, end: lineEnd };
+      }
+      const weightBefore = segmentWeights.slice(0, index).reduce((sum, w) => sum + w, 0);
+      const t0 = weightBefore / totalSegmentWeight;
+      const t1 = (weightBefore + segmentWeights[index]) / totalSegmentWeight;
+      const start = lineStart + t0 * (lineEnd - lineStart);
+      const end = lineStart + t1 * (lineEnd - lineStart);
+      const ranged =
+        curve && distributeRangesByCurve(start, end, [segmentWeights[index]], curve);
+      return ranged?.[0] ?? { start, end };
+    });
 
     const romanizedSegments = getAlignedSegmentTexts(baseSegments, line.TransliteratedText);
     const gibberishSegments = getAlignedSegmentTexts(baseSegments, line.GibberishText);
@@ -1294,7 +1389,7 @@ export function ConvertLineLyricsToExperimentalWordSync(
 
     baseSegments.forEach((segment, index) => {
       const range = segmentRanges[index] ?? { start: lineStart, end: lineEnd };
-      const generatedWords = buildWords(segment.text, range.start, range.end);
+      const generatedWords = buildWords(segment.text, range.start, range.end, true, curve);
       if (!generatedWords.length) return;
 
       if (romanizedSegments?.[index]) {
@@ -1348,7 +1443,8 @@ export function ConvertLineLyricsToExperimentalWordSync(
           EndTime: lineEnd,
         },
         romanizedSegments?.join(" "),
-        gibberishSegments?.join(" ")
+        gibberishSegments?.join(" "),
+        curve
       );
 
       if (fallbackLead) {
@@ -1376,7 +1472,8 @@ export function ConvertLineLyricsToExperimentalWordSync(
         EndTime: lineEnd,
       },
       romanizedSegments?.join(" ") ?? line.TransliteratedText,
-      gibberishSegments?.join(" ") ?? line.GibberishText
+      gibberishSegments?.join(" ") ?? line.GibberishText,
+      curve
     );
 
     if (fallbackLead) {
@@ -1392,6 +1489,8 @@ export function ConvertLineLyricsToExperimentalWordSync(
     experimentalWordSyncSource: lyrics.experimentalWordSyncSource ?? "Line",
     // "vocals" when the timing came from the voice data, "estimate" otherwise.
     experimentalWordSyncTiming: lyrics.experimentalWordSyncTiming ?? (curve ? "vocals" : "estimate"),
+    // "sung" when word placement followed the voice data, "text" when it spread by length.
+    experimentalWordSyncPacing: curve ? "sung" : "text",
   };
 }
 
@@ -1450,7 +1549,8 @@ export function ConvertStaticLyricsToExperimentalWordSync(
       ...syntheticLineLyrics,
       experimentalWordSyncSource: "Static",
     },
-    analysis
+    analysis,
+    curve
   );
 }
 

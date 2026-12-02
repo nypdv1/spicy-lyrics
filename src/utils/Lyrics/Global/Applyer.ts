@@ -282,6 +282,7 @@ export default async function ApplyLyrics(lyricsContent: [object | string, numbe
           converted: !!(lyrics.experimentalWordSync || lyrics.experimentalLineSync),
           to: lyrics.Type,
           timing: lyrics.experimentalWordSyncTiming ?? null,
+          pacing: lyrics.experimentalWordSyncPacing ?? null,
           vocalExperiment: isExperimentEnabled("vocalWordSync"),
           voiceData: vocalCurve ? { sungSeconds: Math.round(vocalCurve.total), pauses: vocalCurve.pauses.length } : null,
           lyrics,

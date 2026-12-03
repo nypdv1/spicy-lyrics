@@ -45,10 +45,47 @@ export type VocalCurve = {
 
 function buildCurve(offset: number, rate: number, probabilities: ArrayLike<number>): VocalCurve | null {
   const count = probabilities.length;
+  // The detector's noise level drifts per track — a loud beat can hold 40-65
+  // while real vocals sit at 75+, so a fixed floor counts intro music as
+  // half-sung. Anchor the span to the track's own distribution instead: the
+  // floor follows the noise mass, the ceiling where its singing actually
+  // peaks, each capped so quiet-vocal tracks keep the full range.
+  const sorted = Array.from(probabilities).sort((a, b) => a - b);
+  const floor = Math.min(Math.max(sorted[Math.floor(count * 0.3)] + 12, VOCAL_FLOOR), 50);
+  const full = Math.min(Math.max(sorted[Math.floor(count * 0.75)] + 5, floor + 25), 90);
   const weights = new Float64Array(count);
   for (let k = 0; k < count; k++) {
-    weights[k] = Math.min(Math.max((probabilities[k] - VOCAL_FLOOR) / (VOCAL_FULL - VOCAL_FLOOR), 0), 1);
+    // Squared: confident windows count nearly fully, the ambiguous mid-band
+    // (breaths, beat bleed) contributes a fraction instead of half-singing.
+    const w = Math.min(Math.max((probabilities[k] - floor) / (full - floor), 0), 1);
+    weights[k] = w * w;
   }
+  // Singing only counts once a confident vocal has actually held — otherwise a
+  // loud intro or outro that reads half-vocal gets lyric lines spread over it.
+  const confident = floor + 0.7 * (full - floor);
+  const onsetRun = Math.ceil(rate * 0.25);
+  let run = 0;
+  let firstVocal = -1;
+  for (let k = 0; k < count; k++) {
+    run = probabilities[k] >= confident ? run + 1 : 0;
+    if (run >= onsetRun) {
+      firstVocal = k - onsetRun + 1;
+      break;
+    }
+  }
+  let lastVocal = -1;
+  run = 0;
+  for (let k = count - 1; k >= 0; k--) {
+    run = probabilities[k] >= confident ? run + 1 : 0;
+    if (run >= onsetRun) {
+      lastVocal = k + onsetRun - 1;
+      break;
+    }
+  }
+  // A little room for the release tail past the last confident window.
+  if (lastVocal >= 0) lastVocal = Math.min(count - 1, lastVocal + Math.ceil(rate * 0.5));
+  if (firstVocal > 0) weights.fill(0, 0, firstVocal);
+  if (lastVocal >= 0 && lastVocal < count - 1) weights.fill(0, lastVocal + 1);
   // sums[k] is the singing in windows 0..k-1, counted in windows.
   const sums = new Float64Array(count + 1);
   for (let k = 0; k < count; k++) sums[k + 1] = sums[k] + weights[k];

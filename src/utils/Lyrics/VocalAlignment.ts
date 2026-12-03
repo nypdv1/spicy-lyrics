@@ -176,14 +176,8 @@ export function AlignLinesToVocals(
     for (let line = step.firstLine; line < nextLine; line++) {
       const startShare = (weightSums[line] - weightSums[step.firstLine]) / stepWeight;
       const endShare = (weightSums[line + 1] - weightSums[step.firstLine]) / stepWeight;
-      const start =
-        line === step.firstLine
-          ? stepStart
-          : curve.startOf(from.sung + (to.sung - from.sung) * startShare);
-      const end =
-        line === nextLine - 1
-          ? stepEnd
-          : curve.endOf(from.sung + (to.sung - from.sung) * endShare);
+      const start = curve.startOf(from.sung + (to.sung - from.sung) * startShare);
+      const end = curve.endOf(from.sung + (to.sung - from.sung) * endShare);
       const clampedStart = Math.min(Math.max(start, stepStart), stepEnd);
       lines[line] = {
         start: clampedStart,
